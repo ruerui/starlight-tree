@@ -85,6 +85,7 @@ export const SEA_VERT = `
   uniform float uPixelRatio;
   uniform float uSeaReveal;
   uniform float uPulseR;
+  uniform float uSpread;
   uniform float uBass;
   uniform float uMid;
   uniform float uTreble;
@@ -110,6 +111,17 @@ export const SEA_VERT = `
     float swirlAngle = (1.0 - revealed) * 1.15;
     float cs = cos(swirlAngle), sn = sin(swirlAngle);
     pos.xz = mat2(cs, -sn, sn, cs) * (pos.xz * (0.62 + 0.38 * revealed));
+        // 旋转时外围银河被离心力甩散：角度、半径、高度全部随机化，圈线彻底化开成星尘雾
+    float ringW = smoothstep(2.0, 14.0, aRadius);
+    float sp = uSpread * ringW;
+    float h1 = fract(sin(aPhase * 12.9898) * 43758.5453);
+    float h2 = fract(sin(aPhase * 78.233 + aRadius * 3.17) * 12345.6789);
+    float h3 = fract(sin(aPhase * 39.425 + aRadius * 7.91) * 24634.6345);
+    float rr = length(pos.xz);
+    float aa = atan(pos.z, pos.x) + (h1 - 0.5) * sp * 2.6;
+    rr *= 1.0 + sp * (0.45 + 1.15 * h2);
+    pos.xz = vec2(cos(aa), sin(aa)) * rr;
+    pos.y += (h3 - 0.5) * sp * 2.6 + sp * 0.25 * sin(aRadius * 0.9 + aPhase);
     float wakeGlow = exp(-pow((aRadius - revealEdge) * 0.65, 2.0)) * step(0.02, uSeaReveal) * step(uSeaReveal, 0.99);
 
     float radialFade = 1.0 - smoothstep(16.0, 27.5, aRadius);
@@ -119,7 +131,7 @@ export const SEA_VERT = `
     float audioLift = outerSea * clamp((max(0.0, bassWave) * 0.65 + max(0.0, midWave) * 0.5 + uTreble * 0.35), 0.0, 0.85);
     vAudioGlow = audioLift;
 
-    vAlpha = revealed * radialFade * centerHollow * clamp((0.42 + 0.58 * aCrest) * twinkle + pulse * 0.48 + wakeGlow * 0.55 + audioLift * 0.35, 0.0, 1.0);
+    vAlpha = revealed * radialFade * centerHollow * (1.0 - 0.35 * clamp(uSpread, 0.0, 1.0)) * clamp((0.42 + 0.58 * aCrest) * twinkle + pulse * 0.48 + wakeGlow * 0.55 + audioLift * 0.35, 0.0, 1.0);
     vec4 mvPos = modelViewMatrix * vec4(pos, 1.0);
     float sz = (1.95 + aCrest * 2.3 + pulse * 1.2 + wakeGlow * 1.4 + audioLift * 1.4) * uPixelRatio;
     gl_PointSize = revealed > 0.01 ? clamp(sz * (25.0 / max(1.0, -mvPos.z)), 1.35, 5.8) : 0.0;

@@ -3,6 +3,10 @@ import { createStarlightScene } from './scene.js';
 import { createGestureController } from './gestures.js';
 import { loadPhotoNotes, savePhotoNote, loadWishes, saveWish } from './config.js';
 import { loadAllPhotos, saveUploadedFiles, clearUploadedPhotos } from './photoStore.js';
+import {
+  getMode, setMode, getTreeProfile, setTreeName, setHideName, getTreeLabel,
+  filterPhotos, listNotes, addNote, lastNick, seedNotesIfEmpty,
+} from './social.js';
 
 const $ = (id) => document.getElementById(id);
 const container = $('canvas-container');
@@ -22,14 +26,106 @@ let photoAnimTimer = null;
 
 const app = createStarlightScene(container, (idx) => openPolaroid(idx));
 
+// —— 上方竖排滚动留言：只滚动文字，每行约 15 个字 ——
+const marqueeEl = $('photoMarquee');
+const marqueeTrack = $('marqueeTrack');
+const MQ_LINE_MAX = 15;
+
+function escHtml(s) {
+  return String(s == null ? '' : s).replace(/[&<>"]/g, (c) => (
+    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]
+  ));
+}
+
+function cutText(s, n) {
+  const arr = Array.from(String(s || ''));
+  return arr.length > n ? arr.slice(0, n).join('') + '…' : arr.join('');
+}
+
+function buildMarquee() {
+  if (!marqueeEl || !marqueeTrack) return;
+  const photos = app.photos || [];
+  const rows = [];
+  photos.forEach((p) => {
+    const notes = listNotes(p.id);
+    if (!notes.length) return;                     // 没留言的照片不占位
+    const last = notes[notes.length - 1];
+    rows.push(`<div class="mq-line">${escHtml(cutText(last.text, MQ_LINE_MAX))}</div>`);
+  });
+  if (!rows.length) {
+    marqueeEl.hidden = true;
+    marqueeTrack.innerHTML = '';
+    return;
+  }
+  const html = rows.join('');
+  marqueeTrack.innerHTML = `<div class="marquee-group">${html}</div>`
+    + `<div class="marquee-group" aria-hidden="true">${html}</div>`;
+  marqueeEl.hidden = false;
+  const groupH = marqueeTrack.firstElementChild.getBoundingClientRect().height || 300;
+  marqueeTrack.style.animation = 'none';
+  void marqueeTrack.offsetWidth;
+  marqueeTrack.style.animation = `marquee-run ${Math.max(14, groupH / 12).toFixed(1)}s linear infinite`;
+}
 // 启动时自动加载 photos/ 文件夹 + 浏览器本地导入的回忆照片（空相册也能优雅运行）
 async function syncPhotos(silent = true) {
-  const list = await loadAllPhotos();
+  const raw = await loadAllPhotos();
+  const list = filterPhotos(raw);      // 公用树看全部，私人树只看自己挂的
   app.rebuildPhotos(list);
-  const hasUploads = list.some((p) => p.source === 'upload');
+  buildMarquee();
+  const hasUploads = raw.some((p) => p.source === 'upload');
   $('clearPhotosBtn').hidden = !hasUploads;
   if (!silent) showToast(`已挂上 ${list.length} 张回忆照片 ✦`);
 }
+
+// —— 树名与公/私切换 ——
+function refreshTreeLabel() {
+  const label = $('treeLabel');
+  if (label) {
+    const text = getTreeLabel();
+    label.textContent = text;
+    label.hidden = !text;          // 隐藏名字时整块标签都不出现
+    label.style.display = text ? '' : 'none';
+  }
+  const { name, hideName } = getTreeProfile();
+  const nameInput = $('treeNameInput');
+  if (nameInput && document.activeElement !== nameInput) nameInput.value = name;
+  const hideBtn = $('hideNameBtn');
+  if (hideBtn) {
+    hideBtn.textContent = `◎ 隐藏名字：${hideName ? '开' : '关'}`;
+    hideBtn.classList.toggle('active', hideName);
+  }
+  document.querySelectorAll('#modeGroup .pill').forEach((b) => {
+    b.classList.toggle('active', b.dataset.mode === getMode());
+  });
+}
+
+$('modeGroup').addEventListener('click', async (e) => {
+  const btn = e.target.closest('[data-mode]');
+  if (!btn) return;
+  setMode(btn.dataset.mode);
+  refreshTreeLabel();
+  await syncPhotos(true);
+});
+
+$('treeNameSaveBtn').addEventListener('click', () => {
+  const v = $('treeNameInput').value.trim();
+  setTreeName(v);
+  refreshTreeLabel();
+  
+});
+
+$('treeNameInput').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') $('treeNameSaveBtn').click();
+});
+
+$('hideNameBtn').addEventListener('click', () => {
+  const { hideName } = getTreeProfile();
+  setHideName(!hideName);
+  refreshTreeLabel();
+  
+});
+
+refreshTreeLabel();
 syncPhotos(true);
 
 $('photoFileInput').addEventListener('change', async (e) => {
@@ -48,25 +144,51 @@ $('clearPhotosBtn').addEventListener('click', async () => {
 });
 
 // 1. 鼠标/触控拖拽旋转与滚轮缩放
-let dragging = false, moved = false, lastX = 0, lastY = 0;
+let dragging = false, moved = false, lastX = 0, lastY = 0, lastMoveT = 0, spinVel = 0;
 container.addEventListener('pointerdown', (e) => {
   dragging = true; moved = false; lastX = e.clientX; lastY = e.clientY;
+  lastMoveT = performance.now(); spinVel = 0;   // 上手即接管，停掉余速
+  try { container.setPointerCapture(e.pointerId); } catch {}
 });
 window.addEventListener('pointermove', (e) => {
   if (!dragging) return;
   const dx = e.clientX - lastX, dy = e.clientY - lastY;
   if (Math.abs(dx) + Math.abs(dy) > 4) moved = true;
-  app.ctrl.targetRotY += dx * 0.0065;
-  app.ctrl.targetRotX = Math.max(-0.42, Math.min(0.55, app.ctrl.targetRotX + dy * 0.0045));
+  const follow = dx * 0.0115;
+  app.ctrl.targetRotY += follow;
+  app.ctrl.targetRotX = Math.max(-0.42, Math.min(0.55, app.ctrl.targetRotX + dy * 0.0072));
+  // 按真实时间换算角速度（rad/s），供松手后继承
+  const now = performance.now();
+  const dtm = Math.max(8, now - lastMoveT);
+  lastMoveT = now;
+  const v = follow / (dtm / 1000);
+  spinVel = Math.max(-16, Math.min(16, spinVel * 0.55 + v * 0.45));
   lastX = e.clientX; lastY = e.clientY;
 });
 window.addEventListener('pointerup', (e) => {
   if (dragging && !moved) app.hitTestPhoto(e.clientX, e.clientY);
   dragging = false;
+  if (performance.now() - lastMoveT > 90) spinVel = 0;   // 松手前停过就别再甩
 });
+// 松手后的余速：指数衰减，慢慢回落到原本的自转速度
+let lastGlideT = performance.now();
+(function glideStep() {
+  requestAnimationFrame(glideStep);
+  const now = performance.now();
+  const dt = Math.min(0.05, (now - lastGlideT) / 1000);
+  lastGlideT = now;
+  if (dragging) return;
+  if (Math.abs(spinVel) > 0.003) {
+    app.ctrl.targetRotY += spinVel * dt;
+    spinVel *= Math.exp(-1.15 * dt);   // 约 2 秒衰减到 1/10，手感像有阻尼的转盘
+  } else if (spinVel !== 0) {
+    spinVel = 0;
+  }
+})();
 container.addEventListener('wheel', (e) => {
   e.preventDefault();
-  app.ctrl.targetZoom = Math.max(15, Math.min(40, app.ctrl.targetZoom + e.deltaY * 0.016));
+  const b = app.ctrl.baseZoom || 30.2;
+  app.ctrl.targetZoom = Math.max(b * 0.55, Math.min(b * 1.35, app.ctrl.targetZoom + e.deltaY * 0.016));
 }, { passive: false });
 
 // 2. 四大主题、四大形态、重播点亮与钻石银河雨
@@ -74,16 +196,16 @@ function selectShape(shapeKey, label) {
   document.querySelectorAll('#shapeGroup .pill').forEach((b) => b.classList.toggle('active', b.dataset.shape === shapeKey));
   document.querySelectorAll('[data-shape-quick]').forEach((b) => b.classList.toggle('active', b.dataset.shapeQuick === shapeKey));
   app.setShape(shapeKey);
-  if (label) showToast(`形态变换：${label}`);
 }
 
-$('themeGroup').addEventListener('click', (e) => {
+const themeGroupEl = $('themeGroup');
+if (themeGroupEl) themeGroupEl.addEventListener('click', (e) => {
   const btn = e.target.closest('[data-theme]');
   if (!btn) return;
   document.querySelectorAll('#themeGroup .pill').forEach((b) => b.classList.remove('active'));
   btn.classList.add('active');
   app.setTheme(btn.dataset.theme);
-  showToast(`已切换星海主题：${btn.textContent}`);
+  
 });
 $('shapeGroup').addEventListener('click', (e) => {
   const btn = e.target.closest('[data-shape]');
@@ -98,14 +220,13 @@ function triggerReplay() {
   if (photoOpen) closePolaroid();
   selectShape('tree');
   app.replayIntro();
-  showToast('银河缓缓绽开，领航星盘旋点亮圣诞树 ✦');
 }
 $('replayBtn').addEventListener('click', triggerReplay);
 $('replayDockBtn').addEventListener('click', triggerReplay);
 
 function triggerRain() {
   app.triggerDiamondRain();
-  showToast('天降钻石银河雨 ☄');
+  
 }
 $('rainBtn').addEventListener('click', triggerRain);
 $('quickRainBtn').addEventListener('click', triggerRain);
@@ -116,7 +237,6 @@ $('togglePhotosBtn').addEventListener('click', () => {
   app.setPhotosVisible(photosShown);
   $('togglePhotosBtn').textContent = photosShown ? '◈ 记忆星片：开' : '◈ 记忆星片：关';
   $('togglePhotosBtn').classList.toggle('active', photosShown);
-  showToast(photosShown ? '记忆星片已挂上树梢' : '已收起照片，静赏星钻圣诞树');
 });
 
 function setDockOpen(open) {
@@ -130,6 +250,20 @@ function toggleUi() {
   setDockOpen(isClosed);
 }
 
+// 底部圆钮栏：可整条收起，只留一个淡淡的此起彼伏小箭头唤回（状态记在本机）
+const BAR_KEY = 'xinzuan_bar_hidden_v1';
+function applyBarHidden(hidden, tip) {
+  $('bottomBar').classList.toggle('bar-hidden', hidden);
+  $('barRestoreBtn').hidden = !hidden;
+}
+function setBarHidden(hidden, tip = true) {
+  applyBarHidden(hidden, tip);
+  try { localStorage.setItem(BAR_KEY, hidden ? '1' : '0'); } catch {}
+}
+$('barHideBtn').addEventListener('click', (e) => { e.stopPropagation(); setBarHidden(true); });
+$('barRestoreBtn').addEventListener('click', () => setBarHidden(false));
+applyBarHidden((() => { try { return localStorage.getItem(BAR_KEY) === '1'; } catch { return false; } })(), false);
+
 // 3. 无反光拍立得双面浮层：正转 360° 飞到眼前 / 反转 360° 挂回树梢 / 顺切不卡死
 const photoModal = $('photoModal');
 const polaroidStage = $('polaroidStage');
@@ -139,11 +273,11 @@ const polaroidBgImg = $('polaroidBgImg');
 const noteInput = $('photoNoteInput');
 
 function refreshNotePreview(id) {
-  const notes = loadPhotoNotes();
-  const txt = (notes[id] || '').trim();
+  const rows = listNotes(id);
+  const txt = rows.length ? rows[rows.length - 1].text : '';
   const hintEl = document.querySelector('.polaroid-hint');
   if (hintEl) {
-    hintEl.textContent = txt ? `✎ 「${txt.slice(0, 14)}${txt.length > 14 ? '…' : ''}」` : '轻点照片翻面写手记';
+    hintEl.textContent = txt ? `✎ 「${txt.slice(0, 14)}${txt.length > 14 ? '…' : ''}」` : '轻点照片翻面留言';
   }
 }
 
@@ -158,10 +292,13 @@ function fillPolaroidContent(idx) {
   polaroidImg.src = item.url;
   if (polaroidBgImg) polaroidBgImg.src = item.url;
   $('polaroidTitle').textContent = `✦ ${item.title}`;
-  $('polaroidBackTitle').textContent = `✦ ${item.title} 手记`;
-  const notes = loadPhotoNotes();
-  noteInput.value = notes[item.id] || '';
-  $('noteSavedTip').textContent = notes[item.id] ? '已从本机读取 ✓' : '写完自动保存在本机';
+  $('polaroidBackTitle').textContent = `✦ ${item.title} 背面`;
+  // 留言：公用树上大家都能留、都能看；私人树只留自己的
+  $('noteNickInput').value = lastNick() || '';
+  noteInput.value = '';
+  if (getMode() === 'public') seedNotesIfEmpty(item.id);
+  renderNoteList(item.id);
+  $('noteSavedTip').textContent = getMode() === 'private' ? '只有你能看到这些留言' : '这些留言所有人都能看到';
   refreshNotePreview(item.id);
 }
 
@@ -174,7 +311,6 @@ function setFlyOrigin(idx) {
 function openPolaroid(idx) {
   if (!app.photos.length) {
     setDockOpen(true);
-    showToast('树上还没有照片，点右侧「＋ 添加回忆照片」马上挂上去 ✦');
     return;
   }
   clearTimeout(photoAnimTimer);
@@ -236,7 +372,7 @@ function closePolaroid() {
 function nextSequentialPhoto() {
   if (!app.photos.length) {
     setDockOpen(true);
-    showToast('树上还没有照片，点右侧「＋ 添加回忆照片」就能挂满圣诞树 ✦');
+    showToast('树上还没有照片，点右侧「＋ 添加回忆照片」马上挂上去 ✦');
     return;
   }
   const next = currentPhotoIdx < 0 ? 0 : (currentPhotoIdx + 1) % app.photos.length;
@@ -269,11 +405,38 @@ $('polaroidWindow').addEventListener('click', flipToBack);
 $('closePhotoBtn').addEventListener('click', closePolaroid);
 photoModal.addEventListener('click', (e) => { if (e.target === photoModal) closePolaroid(); });
 
-noteInput.addEventListener('input', () => {
+function renderNoteList(photoId) {
+  const listEl = $('noteList');
+  if (!listEl) return;
+  const rows = listNotes(photoId);
+  if (!rows.length) {
+    listEl.innerHTML = `<div class="note-empty">${getMode() === 'private'
+      ? '这里只有你自己，先写下第一句吧' : '还没有人留言，做第一个挂念的人 ✦'}</div>`;
+    return;
+  }
+  listEl.innerHTML = rows.map((n) => `
+    <div class="note-item">
+      <div class="note-name">${n.nick}${n.mine ? ' <span class="note-mine">我</span>' : ''}</div>
+      <div class="note-text">${n.text}</div>
+    </div>`).join('');
+  listEl.scrollTop = listEl.scrollHeight;
+}
+
+noteInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) $('noteSendBtn').click();
+});
+
+$('noteSendBtn').addEventListener('click', () => {
   if (currentPhotoIdx < 0) return;
   const item = app.photos[currentPhotoIdx];
-  savePhotoNote(item.id, noteInput.value);
-  $('noteSavedTip').textContent = '已自动保存 ✓';
+  const row = addNote(item.id, $('noteNickInput').value, noteInput.value);
+  if (!row) {  return; }
+  noteInput.value = '';
+  $('noteNickInput').value = row.nick;
+  renderNoteList(item.id);
+  buildMarquee();
+  $('noteSavedTip').textContent = getMode() === 'private'
+    ? '已留在我的树上 ✓' : '已公开留在公用树上 ✓';
   refreshNotePreview(item.id);
 });
 
@@ -281,6 +444,7 @@ window.addEventListener('keydown', (e) => {
   if (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT') return;
   const k = e.key.toLowerCase();
   if (k === 'h') toggleUi();
+  if (k === 'b') setBarHidden(!$('bottomBar').classList.contains('bar-hidden'));
   if (k === 'r') triggerReplay();
   if (e.key === 'Escape') { closePolaroid(); $('wishModal').hidden = true; }
   if (photoOpen && e.key === 'ArrowRight') openPolaroid(currentPhotoIdx + 1);
@@ -300,30 +464,132 @@ $('wishCancelBtn').addEventListener('click', () => { wishModal.hidden = true; })
 wishModal.addEventListener('click', (e) => { if (e.target === wishModal) wishModal.hidden = true; });
 $('wishSendBtn').addEventListener('click', () => {
   const txt = $('wishInput').value.trim();
-  if (!txt) { showToast('先写一句小心愿呀'); return; }
+  if (!txt) {  return; }
   saveWish(txt);
   $('wishInput').value = '';
   wishModal.hidden = true;
   app.launchWishStar();
-  showToast('许愿星已放飞，正盘旋飞向树顶 ★');
+  
 });
 $('fireworkBtn').addEventListener('click', () => {
   app.spawnFirework();
   setTimeout(() => app.spawnFirework(), 260);
   setTimeout(() => app.spawnFirework(), 560);
-  showToast('两侧多色碎钻烟花绽放 ✺');
+  
 });
 
 // 5. 音乐律动（三合一：八音盒 / 联动网易云外放实时收音 / 捕获网页内录音频 / 本地音频）
 let audioCtx = null, analyser = null, audioEl = null, liveStream = null, liveSource = null;
+let boxEl = null, boxSource = null, boxIsAudio = false;
 let audioMode = 'off'; // 'off' | 'box' | 'file' | 'mic' | 'tab'
 let boxTimer = null;
 
+// 八音盒：按《09's》（张函瑞）原曲和弦走向重编的八音盒分解（G# 大调，26 秒循环）
 const BOX_NOTES = [
-  [523.25, 261.63], [659.25, 0], [783.99, 329.63], [659.25, 0],
-  [880.0, 349.23], [783.99, 0], [659.25, 329.63], [587.33, 293.66],
-  [523.25, 261.63], [587.33, 0], [659.25, 329.63], [783.99, 0],
-  [1046.5, 392.0], [880.0, 0], [783.99, 329.63], [659.25, 261.63],
+  [1244.51, 311.13],
+  [932.33, 0],
+  [783.99, 0],
+  [932.33, 0],
+  [1244.51, 466.16],
+  [783.99, 0],
+  [1244.51, 0],
+  [932.33, 0],
+  [830.61, 207.65],
+  [622.25, 0],
+  [523.25, 0],
+  [622.25, 0],
+  [830.61, 311.13],
+  [523.25, 0],
+  [830.61, 0],
+  [622.25, 0],
+  [1479.98, 369.99],
+  [1108.73, 0],
+  [880.0, 0],
+  [1108.73, 0],
+  [1479.98, 554.37],
+  [880.0, 0],
+  [1479.98, 0],
+  [1108.73, 0],
+  [1244.51, 311.13],
+  [932.33, 0],
+  [783.99, 0],
+  [932.33, 0],
+  [1244.51, 466.16],
+  [783.99, 0],
+  [1244.51, 0],
+  [932.33, 0],
+  [830.61, 207.65],
+  [622.25, 0],
+  [523.25, 0],
+  [622.25, 0],
+  [830.61, 311.13],
+  [523.25, 0],
+  [830.61, 0],
+  [622.25, 0],
+  [1318.51, 329.63],
+  [987.77, 0],
+  [783.99, 0],
+  [987.77, 0],
+  [1318.51, 493.88],
+  [783.99, 0],
+  [1318.51, 0],
+  [987.77, 0],
+  [1479.98, 369.99],
+  [1108.73, 0],
+  [932.33, 0],
+  [1108.73, 0],
+  [1479.98, 554.37],
+  [932.33, 0],
+  [1479.98, 0],
+  [1108.73, 0],
+  [1046.5, 261.63],
+  [783.99, 0],
+  [659.26, 0],
+  [783.99, 0],
+  [1046.5, 392.0],
+  [659.26, 0],
+  [1046.5, 0],
+  [783.99, 0],
+  [830.61, 207.65],
+  [622.25, 0],
+  [523.25, 0],
+  [622.25, 0],
+  [830.61, 311.13],
+  [523.25, 0],
+  [830.61, 0],
+  [622.25, 0],
+  [1244.51, 311.13],
+  [932.33, 0],
+  [783.99, 0],
+  [932.33, 0],
+  [1244.51, 466.16],
+  [783.99, 0],
+  [1244.51, 0],
+  [932.33, 0],
+  [830.61, 207.65],
+  [622.25, 0],
+  [523.25, 0],
+  [622.25, 0],
+  [830.61, 311.13],
+  [523.25, 0],
+  [830.61, 0],
+  [622.25, 0],
+  [1479.98, 369.99],
+  [1108.73, 0],
+  [880.0, 0],
+  [1108.73, 0],
+  [1479.98, 554.37],
+  [880.0, 0],
+  [1479.98, 0],
+  [1108.73, 0],
+  [1244.51, 311.13],
+  [932.33, 0],
+  [783.99, 0],
+  [932.33, 0],
+  [1244.51, 466.16],
+  [783.99, 0],
+  [1244.51, 0],
+  [932.33, 0],
 ];
 let noteIdx = 0;
 const simEnergy = { bass: 0, mid: 0, treble: 0 };
@@ -336,13 +602,14 @@ async function ensureAudioCtx() {
 function stopAllAudio() {
   clearInterval(boxTimer);
   if (audioEl) audioEl.pause();
+  if (boxEl) { boxEl.pause(); boxIsAudio = false; }
   if (liveSource) { try { liveSource.disconnect(); } catch {} liveSource = null; }
   if (liveStream) { liveStream.getTracks().forEach((t) => t.stop()); liveStream = null; }
   audioMode = 'off';
   simEnergy.bass = simEnergy.mid = simEnergy.treble = 0;
-  $('musicBtn').textContent = '♪ 八音盒律动：关';
+  $('musicBtn').textContent = '♪ 音乐律动：关';
   $('musicBtn').classList.remove('active');
-  $('liveListenBtn').textContent = '🎙 联动网易云/外放：关';
+  $('liveListenBtn').textContent = '🎙 联动外放音乐：关';
   $('liveListenBtn').classList.remove('active');
   $('tabAudioBtn').textContent = '🖥 捕获网页音频（耳机）';
   $('tabAudioBtn').classList.remove('active');
@@ -361,15 +628,75 @@ function strikeTone(freq, vol, dur, type = 'sine') {
 function playBoxNote() {
   if (audioMode !== 'box' || !audioCtx) return;
   const [mel, bass] = BOX_NOTES[noteIdx++ % BOX_NOTES.length];
-  strikeTone(mel, 0.08, 1.05, 'sine');
-  strikeTone(mel * 2, 0.018, 0.55, 'triangle');
-  if (bass > 0) { strikeTone(bass, 0.065, 1.2, 'sine'); simEnergy.bass = 1.0; }
+  strikeTone(mel, 0.105, 0.72, 'sine');
+  strikeTone(mel * 2, 0.024, 0.34, 'triangle');
+  if (bass > 0) { strikeTone(bass, 0.085, 0.95, 'sine'); simEnergy.bass = 1.0; }
   else simEnergy.bass = Math.max(simEnergy.bass, 0.45);
   simEnergy.mid = 0.88; simEnergy.treble = 0.95;
 }
 
+// 八音盒曲目：① 星钻圣诞树（原曲改编） ② 新上传曲目
+let boxTrack = 1;
+const boxCache = {};
+
+function ensureAnalyser() {
+  if (!analyser) {
+    analyser = audioCtx.createAnalyser();
+    analyser.fftSize = 256;
+    analyser.smoothingTimeConstant = 0.72;
+    analyser.connect(audioCtx.destination);
+  }
+}
+
+function getBoxAudio(track) {
+  if (boxCache[track]) return boxCache[track];
+  const el = new Audio(`./assets/${track === 2 ? 'musicbox2' : 'musicbox'}.m4a?v=202`);
+  el.loop = true;
+  el.preload = 'auto';
+  const src = audioCtx.createMediaElementSource(el);
+  src.connect(analyser);
+  boxCache[track] = { el, src };
+  return boxCache[track];
+}
+
+function markBoxUI(track, on) {
+  $('musicBtn').textContent = on ? `♪ 音乐 · 曲目${track}：开` : '♪ 音乐律动：关';
+  $('musicBtn').classList.toggle('active', on);
+  document.querySelectorAll('#boxTrackGroup .pill').forEach((b) => {
+    b.classList.toggle('active', on && Number(b.dataset.track) === track);
+  });
+}
+
+async function startBox(track) {
+  await ensureAudioCtx();
+  stopAllAudio();
+  ensureAnalyser();
+  try {
+    const { el } = getBoxAudio(track);
+    el.currentTime = 0;
+    await el.play();
+    boxEl = el;
+    boxIsAudio = true;
+    boxTrack = track;
+    audioMode = 'box';
+    markBoxUI(track, true);
+    
+  } catch {
+    audioMode = 'box';
+    boxIsAudio = false;
+    playBoxNote();
+    boxTimer = setInterval(playBoxNote, 250);
+    markBoxUI(track, true);
+    
+  }
+}
+
 $('musicBtn').addEventListener('click', async () => {
-  if (audioMode === 'box' || audioMode === 'file') { stopAllAudio(); return; }
+  if (audioMode === 'box' || audioMode === 'file') {
+    stopAllAudio();
+    markBoxUI(boxTrack, false);
+    return;
+  }
   await ensureAudioCtx();
   stopAllAudio();
   if (audioEl) {
@@ -377,20 +704,25 @@ $('musicBtn').addEventListener('click', async () => {
     await audioEl.play();
     $('musicBtn').textContent = '♪ 本地音乐律动：开';
     $('musicBtn').classList.add('active');
-    showToast('外围银河海浪正随本地音乐律动 ♪');
+    
   } else {
-    audioMode = 'box';
-    playBoxNote();
-    boxTimer = setInterval(playBoxNote, 560);
-    $('musicBtn').textContent = '♪ 八音盒律动：开';
-    $('musicBtn').classList.add('active');
-    showToast('八音盒已开启，看外围银河轻轻律动 ♪');
+    await startBox(boxTrack);
   }
 });
 
+const boxTrackGroupEl = $('boxTrackGroup');
+if (boxTrackGroupEl) {
+  boxTrackGroupEl.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-track]');
+    if (!btn) return;
+    const track = Number(btn.dataset.track);
+    boxTrack = track;
+    startBox(track);
+  });
+}
 // 联动网易云 / QQ音乐等任意正在外放的播放器（高保真关闭降噪收音）
 $('liveListenBtn').addEventListener('click', async () => {
-  if (audioMode === 'mic') { stopAllAudio(); showToast('已关闭外放听歌律动'); return; }
+  if (audioMode === 'mic') { stopAllAudio();  return; }
   try {
     await ensureAudioCtx();
     const stream = await navigator.mediaDevices.getUserMedia({
@@ -404,23 +736,23 @@ $('liveListenBtn').addEventListener('click', async () => {
     analyser.smoothingTimeConstant = 0.72;
     liveSource.connect(analyser);
     audioMode = 'mic';
-    $('liveListenBtn').textContent = '🎙 联动网易云/外放：开';
+    $('liveListenBtn').textContent = '🎙 联动外放音乐：开';
     $('liveListenBtn').classList.add('active');
-    showToast('正在听你电脑外放的歌，放网易云就能一起律动 🎙');
+    
   } catch {
-    showToast('未获麦克风授权，请在浏览器弹窗点允许');
+    
   }
 });
 
 // 戴耳机听网页版网易云/歌厅音乐时：纯数字捕获浏览器标签页音频
 $('tabAudioBtn').addEventListener('click', async () => {
-  if (audioMode === 'tab') { stopAllAudio(); showToast('已停止捕获网页音频'); return; }
+  if (audioMode === 'tab') { stopAllAudio();  return; }
   try {
     await ensureAudioCtx();
     const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
     stream.getVideoTracks().forEach((t) => t.stop());
     if (!stream.getAudioTracks().length) {
-      showToast('请在弹窗里勾选「共享音频」，或改用外放联动 🎙');
+      
       return;
     }
     stopAllAudio();
@@ -434,9 +766,9 @@ $('tabAudioBtn').addEventListener('click', async () => {
     $('tabAudioBtn').textContent = '🖥 网页音频捕获：开';
     $('tabAudioBtn').classList.add('active');
     stream.getAudioTracks()[0].addEventListener('ended', stopAllAudio);
-    showToast('已直连音乐标签页，戴耳机也能精准律动 🖥');
+    
   } catch {
-    showToast('已取消捕获，外放听网易云可直接点上方 🎙 按钮');
+    
   }
 });
 
@@ -457,14 +789,16 @@ $('musicFileInput').addEventListener('change', async (e) => {
   audioMode = 'file';
   $('musicBtn').textContent = '♪ 本地音乐律动：开';
   $('musicBtn').classList.add('active');
-  showToast(`已载入：${file.name} ♪`);
+  
 });
 
 const freqData = new Uint8Array(128);
 (function tickBeat() {
   requestAnimationFrame(tickBeat);
   let tBass = 0, tMid = 0, tTreble = 0;
-  if ((audioMode === 'file' || audioMode === 'mic' || audioMode === 'tab') && analyser) {
+  const liveAudio = audioMode === 'file' || audioMode === 'mic' || audioMode === 'tab'
+    || (audioMode === 'box' && boxIsAudio);
+  if (liveAudio && analyser) {
     analyser.getByteFrequencyData(freqData);
     let bSum = 0, mSum = 0, hSum = 0;
     for (let i = 0; i < 7; i++) bSum += freqData[i];
@@ -507,7 +841,7 @@ createGestureController({
       app.spawnFirework();
       setTimeout(() => app.spawnFirework(), 260);
       setTimeout(() => app.spawnFirework(), 540);
-      showToast('左右高空盛大五彩烟花绽放 ✺');
+      
     },
     onDiamondRain: triggerRain,
   },

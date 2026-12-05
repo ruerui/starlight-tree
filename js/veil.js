@@ -121,32 +121,60 @@ export function createGossamerVeil(root) {
   };
 }
 
-// 2. 树顶「满钻镶嵌碎钻北极星」（480 颗独立闪耀火彩的小碎钻）
+// 柔和圆形光晕贴图（给树顶爱心做底光，不带星芒，免得盖住心形）
+function makeGlowTexture() {
+  const size = 128;
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = size;
+  const ctx = cv.getContext('2d');
+  const g = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+  g.addColorStop(0, 'rgba(255,255,255,0.85)');
+  g.addColorStop(0.22, 'rgba(255,255,255,0.32)');
+  g.addColorStop(0.55, 'rgba(255,255,255,0.07)');
+  g.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, size, size);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+// 2. 树顶「立体粒子心」（实心填满的 3D 心形，几千颗粒子堆出体积感）
 export function createDiamondPolaris(root, starTex) {
   const starGroup = new THREE.Group();
-  starGroup.position.set(0, TREE_BASE_Y + TREE_HEIGHT + 0.52, 0);
+  starGroup.position.set(0, TREE_BASE_Y + TREE_HEIGHT + 0.62, 0);
   root.add(starGroup);
 
-  const COUNT = 480;
+  const COUNT = 2600;
   const pos = new Float32Array(COUNT * 3), sizes = new Float32Array(COUNT), phases = new Float32Array(COUNT), weights = new Float32Array(COUNT);
-  for (let i = 0; i < COUNT; i++) {
-    let x = 0, y = 0, z = 0, sz = 3.2, w = 0.5;
-    if (i < 130) {
-      const u = Math.random() * Math.PI * 2, v = Math.acos(2 * Math.random() - 1), r = Math.pow(Math.random(), 0.55) * 0.34;
-      x = r * Math.sin(v) * Math.cos(u); y = r * Math.cos(v) * 1.15; z = r * Math.sin(v) * Math.sin(u) * 0.55;
-      sz = 2.6 + Math.random() * 2.8; w = 1.0;
-    } else {
-      const rayIdx = i % 16, angle = (rayIdx * Math.PI) / 8, isMain = rayIdx % 4 === 0, isMid = rayIdx % 4 === 2;
-      const maxLen = isMain ? (rayIdx === 4 || rayIdx === 12 ? 1.55 : 1.38) : (isMid ? 0.96 : 0.62);
-      const dist = 0.14 + Math.pow(Math.random(), 1.35) * maxLen;
-      const perp = (Math.random() - 0.5) * (1.0 - dist / (maxLen + 0.2)) * (isMain ? 0.11 : 0.07);
-      x = Math.cos(angle) * dist - Math.sin(angle) * perp;
-      y = Math.sin(angle) * dist + Math.cos(angle) * perp;
-      z = (Math.random() - 0.5) * (0.14 * (1 - dist / (maxLen + 0.25)));
-      sz = (isMain ? 2.4 : 1.8) + Math.random() * 3.0 * (1 - dist / (maxLen + 0.35)); w = isMain ? 0.95 : 0.65;
-    }
-    pos[i * 3] = x; pos[i * 3 + 1] = y; pos[i * 3 + 2] = z;
-    sizes[i] = sz; phases[i] = Math.random() * Math.PI * 2; weights[i] = w;
+
+  // 3D 心形隐函数：内部满足 f <= 0（z 为朝上的轴）
+  const inside = (x, y, z) => {
+    const a = x * x + 2.25 * y * y + z * z - 1;
+    return a * a * a - x * x * z * z * z - 0.1125 * y * y * z * z * z;
+  };
+
+  const SCALE = 0.84; // 整个心的尺寸
+  let filled = 0, guard = 0;
+  while (filled < COUNT && guard < COUNT * 40) {
+    guard++;
+    const x = (Math.random() * 2 - 1) * 1.25;
+    const y = (Math.random() * 2 - 1) * 0.95;
+    const z = (Math.random() * 2 - 1) * 1.35;
+    if (inside(x, y, z) > 0) continue;
+
+    // 换算到场景坐标：心的 z 轴朝上，对应我们的 y
+    const px = x * SCALE;
+    const py = z * SCALE;
+    const pz = y * SCALE * 0.72;
+
+    // 靠外沿的粒子稍亮稍大，体积边界更清晰
+    const edge = Math.min(1, (x * x + y * y + z * z) / 1.1);
+    pos[filled * 3] = px; pos[filled * 3 + 1] = py; pos[filled * 3 + 2] = pz;
+    sizes[filled] = 1.9 + Math.random() * 1.9 + edge * 1.3;
+    phases[filled] = Math.random() * Math.PI * 2;
+    weights[filled] = 0.45 + edge * 0.55 + Math.random() * 0.12;
+    filled++;
   }
 
   const geo = new THREE.BufferGeometry();
@@ -166,7 +194,7 @@ export function createDiamondPolaris(root, starTex) {
         vGlint = clamp(tw * 0.55 + flash * 0.95, 0.2, 1.35);
         vAlpha = uOpacity * clamp(0.55 + 0.45 * tw + flash * 0.3, 0.0, 1.0);
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
-        gl_PointSize = uOpacity > 0.01 ? clamp(aSize * (0.8 + 0.48 * vGlint) * uPixelRatio * (24.0 / max(1.0, -mv.z)), 1.4, 11.0) : 0.0;
+        gl_PointSize = uOpacity > 0.01 ? clamp(aSize * (0.8 + 0.48 * vGlint) * uPixelRatio * (28.0 / max(1.0, -mv.z)), 1.8, 15.0) : 0.0;
         gl_Position = projectionMatrix * mv;
       }
     `,
@@ -183,27 +211,26 @@ export function createDiamondPolaris(root, starTex) {
         gl_FragColor = vec4(col, shape * vAlpha);
       }
     `,
-    uniforms: { uTint: { value: new THREE.Color('#c8ebff') }, uTime: { value: 0 }, uPixelRatio: { value: Math.min(window.devicePixelRatio || 1, 2) }, uOpacity: { value: 0 } },
+    uniforms: { uTint: { value: new THREE.Color('#3fe08a') }, uTime: { value: 0 }, uPixelRatio: { value: Math.min(window.devicePixelRatio || 1, 2) }, uOpacity: { value: 0 } },
     transparent: true, depthWrite: false, blending: THREE.NormalBlending,
   });
   const gemStarPoints = new THREE.Points(geo, mat);
   starGroup.add(gemStarPoints);
 
-  const sheenMat = new THREE.SpriteMaterial({ map: starTex, color: 0xdff5ff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
+  const sheenMat = new THREE.SpriteMaterial({ map: makeGlowTexture(), color: 0x8cf5bd, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
   const sheenSprite = new THREE.Sprite(sheenMat);
-  sheenSprite.scale.set(2.9, 2.9, 1);
+  sheenSprite.scale.set(3.4, 3.4, 1);
   starGroup.add(sheenSprite);
 
   return {
     group: starGroup,
     update(time, opacity, scaleMul, invRootQuat, camQuat) {
-      mat.uniforms.uTime.value = time; mat.uniforms.uOpacity.value = opacity; sheenMat.opacity = opacity * 0.42;
+      mat.uniforms.uTime.value = time; mat.uniforms.uOpacity.value = opacity; sheenMat.opacity = opacity * 0.22;
       starGroup.scale.setScalar(Math.max(0.001, scaleMul));
-      starGroup.quaternion.copy(invRootQuat).multiply(camQuat);
-      gemStarPoints.rotation.y = Math.sin(time * 0.85) * 0.35;
-      gemStarPoints.rotation.z = Math.sin(time * 0.5) * 0.08;
+      // 跟随圣诞树一起旋转，并额外快一点点
+      starGroup.rotation.y = time * 0.22;
     },
-    setTheme(th) { mat.uniforms.uTint.value.set(th.accent); sheenMat.color.set(th.starTint); },
+    setTheme() { /* 立体粒子心固定为绿色，不随主题变 */ },
   };
 }
 

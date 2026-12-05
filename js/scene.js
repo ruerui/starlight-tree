@@ -68,7 +68,7 @@ export function createStarlightScene(container, onPhotoClick) {
     vertexShader: SEA_VERT, fragmentShader: SEA_FRAG,
     uniforms: {
       uTime: { value: 0 }, uPixelRatio: { value: dpr },
-      uSeaReveal: { value: 0 }, uPulseR: { value: 0 },
+      uSeaReveal: { value: 0 }, uPulseR: { value: 0 }, uSpread: { value: 0 },
       uBass: { value: 0 }, uMid: { value: 0 }, uTreble: { value: 0 },
     },
     transparent: true, depthWrite: false, blending: THREE.NormalBlending, vertexColors: true,
@@ -83,9 +83,11 @@ export function createStarlightScene(container, onPhotoClick) {
   const treeGeo = new THREE.BufferGeometry();
   treeGeo.setAttribute('position', new THREE.BufferAttribute(curPos, 3));
   treeGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(TREE_COUNT * 3), 3));
-  const treeSizes = Float32Array.from({ length: TREE_COUNT }, (_, i) =>
-    shapes.isAccent[i] > 0.7 ? (4.6 + Math.random() * 4.2) : (1.55 + Math.random() * 1.95)
-  );
+  const treeSizes = Float32Array.from({ length: TREE_COUNT }, (_, i) => {
+    const isDeco = i >= shapes.decoStart && i < shapes.decoStart + shapes.decoCount;
+    if (isDeco) return 3.2 + Math.random() * 1.5;          // 音符与谱线：更细更实，字形清晰
+    return shapes.isAccent[i] > 0.7 ? (4.6 + Math.random() * 4.2) : (1.55 + Math.random() * 1.95);
+  });
   const treePhases = Float32Array.from({ length: TREE_COUNT }, () => Math.random() * Math.PI * 2);
   treeGeo.setAttribute('aSize', new THREE.BufferAttribute(treeSizes, 1));
   treeGeo.setAttribute('aPhase', new THREE.BufferAttribute(treePhases, 1));
@@ -201,6 +203,8 @@ export function createStarlightScene(container, onPhotoClick) {
 
   // 主题、形态与开场导演状态机
   let activeTheme = 'emerald', activeShape = 'tree', introTime = 0, introLandedBurst = false;
+  // 开场运镜：与树的长势同步，近景一路拉到远景
+  const DOLLY_NEAR = 0.72, DOLLY_LIFT = 1.25;
 
   function replayIntro() {
     introTime = 0;
@@ -240,8 +244,10 @@ export function createStarlightScene(container, onPhotoClick) {
 
     const tc = new THREE.Color();
     const colAttr = treeGeo.attributes.color;
+    const dS = shapes.decoStart, dE = shapes.decoStart + shapes.decoCount;
     for (let i = 0; i < TREE_COUNT; i++) {
-      tc.set(th.treeColors[i % th.treeColors.length]);
+      // 音符与谱线用最亮的一档冷白，从树身里"跳"出来但不改风格
+      tc.set(i >= dS && i < dE ? '#ffffff' : th.treeColors[i % th.treeColors.length]);
       colAttr.setXYZ(i, tc.r, tc.g, tc.b);
     }
     colAttr.needsUpdate = true;
@@ -294,9 +300,25 @@ export function createStarlightScene(container, onPhotoClick) {
   setTheme('emerald');
   replayIntro();
 
+  // 竖屏手机视野更窄：按宽高比自动拉远镜头，保证整棵树和树顶爱心完整入画
+  const BASE_ZOOM = 30.2;
+  function fitZoom() {
+    const h = window.innerHeight;
+    const aspect = window.innerWidth / h;
+    let k = 1;
+    if (aspect < 1) {
+      // 竖屏：横向视野更窄，按宽高比拉远
+      k = Math.min(1.42, Math.max(1, Math.pow(1 / aspect, 0.45)));
+    } else if (h < 600) {
+      // 横屏矮屏（手机横置）：纵向留白被压扁，稍微退远一点给标题与按钮让位
+      k = Math.min(1.14, Math.max(1, Math.pow(600 / h, 0.45)));
+    }
+    return BASE_ZOOM * k;
+  }
+
   const ctrl = {
     rotY: 0, rotX: 0.02, targetRotY: 0, targetRotX: 0.02,
-    zoom: 30.2, targetZoom: 30.2, autoSpin: true,
+    zoom: fitZoom(), targetZoom: fitZoom(), baseZoom: fitZoom(), autoSpin: true,
     beat: 0, bass: 0, mid: 0, treble: 0,
   };
   const raycaster = new THREE.Raycaster(), pointer = new THREE.Vector2();
@@ -318,8 +340,11 @@ export function createStarlightScene(container, onPhotoClick) {
     camera.updateProjectionMatrix();
     renderer.setSize(window.innerWidth, window.innerHeight);
     composer.setSize(window.innerWidth, window.innerHeight);
+    ctrl.baseZoom = fitZoom();
+    ctrl.targetZoom = ctrl.baseZoom;
   });
 
+  let prevTargetRotY = 0, spinSpeed = 0, seaSpread = 0;
   const invRootQuat = new THREE.Quaternion();
   const clock = new THREE.Clock();
 
@@ -360,7 +385,7 @@ export function createStarlightScene(container, onPhotoClick) {
       const after = introTime - LEAD_END;
       if (!introLandedBurst && activeShape === 'tree') {
         introLandedBurst = true;
-        effects.emitSparkBurst(0, TREE_BASE_Y + TREE_HEIGHT + 0.52, 0, 95, 1.65, 0.3);
+        effects.emitSparkBurst(0, TREE_BASE_Y + TREE_HEIGHT + 0.62, 0, 95, 1.65, 0.3);
       }
       const leadFade = Math.max(0, 1 - after / 0.65);
       effects.updateLeadStar(1.0, leadFade > 0.01, leadFade, false);
@@ -376,14 +401,27 @@ export function createStarlightScene(container, onPhotoClick) {
 
     // 缓缓优雅自转
     if (ctrl.autoSpin) ctrl.targetRotY += dt * (introTime < LEAD_END ? 0.12 : 0.16);
-    ctrl.rotY += (ctrl.targetRotY - ctrl.rotY) * 0.08;
-    ctrl.rotX += (ctrl.targetRotX - ctrl.rotX) * 0.08;
-    ctrl.zoom += (ctrl.targetZoom - ctrl.zoom) * 0.08;
+    // 与帧率无关的平滑跟随，手感更顺
+    const follow = Math.min(1, dt * 16);
+    ctrl.rotY += (ctrl.targetRotY - ctrl.rotY) * follow;
+    ctrl.rotX += (ctrl.targetRotX - ctrl.rotX) * follow;
+    ctrl.zoom += (ctrl.targetZoom - ctrl.zoom) * Math.min(1, dt * 10);
     root.rotation.set(ctrl.rotX, ctrl.rotY, 0);
+    // 拖拽旋转越快，脚下银河一圈圈向外散开；松手后随惯性慢慢收拢回原样
+    const dTarget = Math.abs(ctrl.targetRotY - prevTargetRotY);
+    prevTargetRotY = ctrl.targetRotY;
+    spinSpeed += ((dTarget / Math.max(dt, 0.001)) - spinSpeed) * Math.min(1, dt * 12);
+    const spreadGoal = Math.min(0.95, spinSpeed * 0.085);
+    seaSpread += (spreadGoal - seaSpread) * Math.min(1, dt * (spreadGoal > seaSpread ? 7 : 1.15));
+    seaMat.uniforms.uSpread.value = seaSpread;
     seaPoints.rotation.y = elapsed * 0.045;
-    camera.position.z = ctrl.zoom;
-    camera.position.y = 7.2 * (ctrl.zoom / 30.2);
-    camera.lookAt(0, 2.45, 0);
+    // 运镜与树的生长同步：树越长越大，镜头同步从近景退到远景，落定那刻正好收尾
+    const pull = DOLLY_NEAR + (1 - DOLLY_NEAR) * grow;
+    const zoomEff = ctrl.zoom * pull;
+    camera.position.z = zoomEff;
+    camera.position.y = 7.2 * (zoomEff / 30.2);
+    // 近景时视线略往上抬，保证树顶爱心不被切掉
+    camera.lookAt(0, 2.45 + DOLLY_LIFT * (1 - grow), 0);
 
     invRootQuat.copy(root.quaternion).invert();
     polaris.update(elapsed, starOpacity, starScale, invRootQuat, camera.quaternion);
