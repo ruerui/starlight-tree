@@ -2,11 +2,11 @@
 import { createStarlightScene } from './scene.js';
 import { createGestureController } from './gestures.js';
 import { loadPhotoNotes, savePhotoNote, loadWishes, saveWish } from './config.js';
-import { loadAllPhotos, saveUploadedFiles, clearUploadedPhotos } from './photoStore.js';
-import { cloudReady, refreshCloud, uploadCloudPhotos } from './cloud.js';
+import { loadAllPhotos, saveUploadedFiles, clearUploadedPhotos, deleteUploadedPhoto } from './photoStore.js';
+import { cloudReady, refreshCloud, uploadCloudPhotos, deleteCloudPhoto, isMyCloudPhoto } from './cloud.js';
 import {
   getMode, setMode, getTreeProfile, setTreeName, setHideName, getTreeLabel,
-  filterPhotos, listNotes, addNote, lastNick, seedNotesIfEmpty,
+  filterPhotos, listNotes, addNote, lastNick, setNick, seedNotesIfEmpty,
 } from './social.js';
 
 const $ = (id) => document.getElementById(id);
@@ -30,7 +30,9 @@ const app = createStarlightScene(container, (idx) => openPolaroid(idx));
 // —— 上方竖排滚动留言：只滚动文字，每行约 15 个字 ——
 const marqueeEl = $('photoMarquee');
 const marqueeTrack = $('marqueeTrack');
-const MQ_LINE_MAX = 15;
+const MQ_COLS = 15;    // 每排 15 个字
+const MQ_ROWS = 20;    // 窗口里同时显示 20 排
+let mqSig = '';
 
 function escHtml(s) {
   return String(s == null ? '' : s).replace(/[&<>"]/g, (c) => (
@@ -43,29 +45,50 @@ function cutText(s, n) {
   return arr.length > n ? arr.slice(0, n).join('') + '…' : arr.join('');
 }
 
+// 按字数硬折行（中文一个算 1 个），排满 15 个字就换到下一排
+function wrapCols(s, n) {
+  const chars = Array.from(String(s || ''));
+  const out = [];
+  for (let i = 0; i < chars.length; i += n) out.push(chars.slice(i, i + n).join(''));
+  return out.length ? out : [''];
+}
+
 function buildMarquee() {
   if (!marqueeEl || !marqueeTrack) return;
   const photos = app.photos || [];
   const rows = [];
   photos.forEach((p) => {
-    const notes = listNotes(p.id);
-    if (!notes.length) return;                     // 没留言的照片不占位
-    const last = notes[notes.length - 1];
-    rows.push(`<div class="mq-line">${escHtml(cutText(last.text, MQ_LINE_MAX))}</div>`);
+    listNotes(p.id).forEach((n) => {          // 有多少条留言就排多少排，全部滚
+      if (!n.text) return;
+      const nick = cutText((n.nick || '路过的人').trim(), 10);
+      const chunks = wrapCols(`${nick} ${n.text}`, MQ_COLS);
+      chunks.forEach((c, i) => {
+        const body = i === 0 ? `<b>${escHtml(nick)}</b> ${escHtml(c.slice(nick.length + 1))}` : escHtml(c);
+        rows.push(`<div class="mq-line">${body}</div>`);
+      });
+    });
   });
+  const sig = rows.join('');
+  if (sig === mqSig && !marqueeEl.hidden) return;      // 内容没变就不重启动画
+  mqSig = sig;
   if (!rows.length) {
     marqueeEl.hidden = true;
     marqueeTrack.innerHTML = '';
     return;
   }
   const html = rows.join('');
+  marqueeEl.hidden = false;
+  if (rows.length <= MQ_ROWS) {                // 不够 20 排就不滚，静态贴住
+    marqueeTrack.style.animation = 'none';
+    marqueeTrack.innerHTML = `<div class="marquee-group">${html}</div>`;
+    return;
+  }
   marqueeTrack.innerHTML = `<div class="marquee-group">${html}</div>`
     + `<div class="marquee-group" aria-hidden="true">${html}</div>`;
-  marqueeEl.hidden = false;
-  const groupH = marqueeTrack.firstElementChild.getBoundingClientRect().height || 300;
   marqueeTrack.style.animation = 'none';
   void marqueeTrack.offsetWidth;
-  marqueeTrack.style.animation = `marquee-run ${Math.max(14, groupH / 12).toFixed(1)}s linear infinite`;
+  // 一格一格往上挪（每排停 0.55 秒），排与排始终对齐淡出格
+  marqueeTrack.style.animation = `marquee-run ${(rows.length * 0.55).toFixed(2)}s steps(${rows.length}, end) infinite`;
 }
 // 启动时自动加载 photos/ 文件夹 + 浏览器本地导入的回忆照片（空相册也能优雅运行）
 async function syncPhotos(silent = true) {
@@ -119,6 +142,20 @@ $('treeNameInput').addEventListener('keydown', (e) => {
   if (e.key === 'Enter') $('treeNameSaveBtn').click();
 });
 
+// —— 我的昵称：挂照片、留言都署这个名字 ——
+$('nickSaveBtn').addEventListener('click', () => {
+  const v = $('nickInput').value.trim();
+  if (!v) { showToast('先写一个昵称再保存 ✦'); return; }
+  setNick(v);
+  const noteNick = $('noteNickInput');
+  if (noteNick) noteNick.value = v;
+  if (currentPhotoIdx >= 0 && app.photos[currentPhotoIdx]) refreshPolaroidTitles(app.photos[currentPhotoIdx]);
+  showToast(`记好了，以后都叫「${v}」 ✦`);
+});
+$('nickInput').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') $('nickSaveBtn').click();
+});
+
 $('hideNameBtn').addEventListener('click', () => {
   const { hideName } = getTreeProfile();
   setHideName(!hideName);
@@ -127,16 +164,29 @@ $('hideNameBtn').addEventListener('click', () => {
 });
 
 refreshTreeLabel();
+if ($('nickInput')) $('nickInput').value = lastNick() || '';
 // 先渲染本地相册，再拉一次云端的公共树照片，拿到后立刻补挂上去
 (async () => {
   await syncPhotos(true);
   if (cloudReady && await refreshCloud()) await syncPhotos(true);
 })();
+// 每 12 秒对一次滚动带（别人新留的言、云端更新也能滚上来）
+setInterval(() => buildMarquee(), 12000);
 
 $('photoFileInput').addEventListener('change', async (e) => {
   const files = Array.from(e.target.files || []).filter((f) => String(f.type).startsWith('image/'));
   e.target.value = '';
   if (!files.length) return;
+
+  // 还没取过昵称：挂照片前先问一句，这样别人打开时看到的是「昵称 挂的回忆」
+  if (!lastNick()) {
+    const input = window.prompt('给自己取个昵称吧（10 字内），别人打开这张照片会看到「昵称 挂的回忆」', '');
+    const nick = setNick(input);
+    if (nick) {
+      if ($('nickInput')) $('nickInput').value = nick;
+      if ($('noteNickInput')) $('noteNickInput').value = nick;
+    }
+  }
 
   // 公共树在线：照片直接进云端，所有人都能看到（不再存一份本地的，免得出现两张一样的）
   if (cloudReady) {
@@ -308,6 +358,19 @@ function refreshNotePreview(id) {
   }
 }
 
+function photoDisplayTitle(item) {
+  if (!item) return '';
+  const nick = (lastNick() || '').trim();
+  if (item.source === 'upload') return `${nick || '我'} 挂的回忆`;
+  if (item.source === 'cloud' && nick && isMyCloudPhoto(item)) return `${nick} 挂的回忆`;
+  return item.title || '一张回忆';
+}
+function refreshPolaroidTitles(item) {
+  const name = photoDisplayTitle(item);
+  $('polaroidTitle').textContent = `✦ ${name}`;
+  $('polaroidBackTitle').textContent = `✦ ${name} 背面`;
+}
+
 function fillPolaroidContent(idx) {
   const item = app.photos[idx];
   polaroidCard.classList.remove('flipped');
@@ -318,8 +381,13 @@ function fillPolaroidContent(idx) {
   };
   polaroidImg.src = item.url;
   if (polaroidBgImg) polaroidBgImg.src = item.url;
-  $('polaroidTitle').textContent = `✦ ${item.title}`;
-  $('polaroidBackTitle').textContent = `✦ ${item.title} 背面`;
+  refreshPolaroidTitles(item);
+  // 只有自己挂上去的照片才出现"删掉这张"
+  const delBtn = $('deletePhotoBtn');
+  if (delBtn) {
+    const canDel = item.source === 'cloud' ? isMyCloudPhoto(item) : item.source === 'upload';
+    delBtn.hidden = !canDel;
+  }
   // 留言：公用树上大家都能留、都能看；私人树只留自己的
   $('noteNickInput').value = lastNick() || '';
   noteInput.value = '';
@@ -327,6 +395,7 @@ function fillPolaroidContent(idx) {
   renderNoteList(item.id);
   $('noteSavedTip').textContent = getMode() === 'private' ? '只有你能看到这些留言' : '这些留言所有人都能看到';
   refreshNotePreview(item.id);
+  buildMarquee();          // 换到哪张照片，滚动的都是「所有照片的全部留言」
 }
 
 function setFlyOrigin(idx) {
@@ -430,6 +499,33 @@ $('fitPhotoBtn').addEventListener('click', () => {
 $('flipBackBtn').addEventListener('click', (e) => { e.stopPropagation(); flipToFront(); });
 $('polaroidWindow').addEventListener('click', flipToBack);
 $('closePhotoBtn').addEventListener('click', closePolaroid);
+
+// 删掉自己挂上去的照片（云端：连库记录和文件一起清；本机导入：从浏览器相册里删）
+$('deletePhotoBtn').addEventListener('click', async (e) => {
+  e.stopPropagation();
+  const item = app.photos[currentPhotoIdx];
+  if (!item) return;
+  if (!window.confirm('把这张回忆从树上取下来？取下来就找不回来了')) return;
+  const btn = $('deletePhotoBtn');
+  if (btn.dataset.busy === '1') return;
+  btn.dataset.busy = '1';
+  try {
+    if (item.source === 'cloud') {
+      await deleteCloudPhoto(item);
+      await refreshCloud();
+    } else {
+      await deleteUploadedPhoto(item.id);
+    }
+    closePolaroid();
+    await syncPhotos(true);
+    showToast('这张回忆已经取下来了 ✦');
+  } catch (err) {
+    console.warn('[delete] 没删掉：', err);
+    showToast('没删掉，可能是网络问题，等一下再试');
+  } finally {
+    btn.dataset.busy = '0';
+  }
+});
 photoModal.addEventListener('click', (e) => { if (e.target === photoModal) closePolaroid(); });
 
 function renderNoteList(photoId) {

@@ -61,6 +61,21 @@ export async function saveUploadedFiles(fileList) {
   return added;
 }
 
+export async function deleteUploadedPhoto(id) {
+  try {
+    const db = await openDB();
+    await new Promise((resolve) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      tx.objectStore(STORE_NAME).delete(id);
+      tx.oncomplete = resolve;
+      tx.onerror = resolve;
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function clearUploadedPhotos() {
   try {
     const db = await openDB();

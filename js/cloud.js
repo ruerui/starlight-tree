@@ -22,6 +22,25 @@ function cleanNick(nick) {
   return String(nick || '').trim().slice(0, 10) || '匿名星旅人';
 }
 
+// —— 本机身份：只用来判断"这张照片是不是我自己挂的"，存在浏览器里 ——
+function readOwner() {
+  try {
+    let id = localStorage.getItem('xinzuan_owner_id_v1');
+    if (!id) {
+      id = `o${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+      localStorage.setItem('xinzuan_owner_id_v1', id);
+    }
+    return id;
+  } catch {
+    return 'no-store';
+  }
+}
+export const MY_OWNER = readOwner();
+
+export function isMyCloudPhoto(p) {
+  return !!(p && p.source === 'cloud' && p.owner && p.owner === MY_OWNER);
+}
+
 // —— 内存缓存：给同步渲染用（listNotes / loadAllPhotos 都是同步接口）——
 let photoList = [];
 let noteMap = {};
@@ -39,11 +58,14 @@ export function appendCloudNote(photoId, row) {
 }
 
 function mapPhoto(row) {
-  const nick = String(row.nick || '').trim();
+  let nick = String(row.nick || '').trim();
+  if (nick === '匿名星旅人') nick = '';          // 旧数据里的默认匿名名，统一按匿名显示
   return {
     id: `cloud-${row.id}`,
     cloudId: row.id,
-    title: nick ? `${nick} 挂的回忆` : '远方的回忆',
+    owner: String(row.owner || ''),
+    path: String(row.path || ''),
+    title: nick ? `${nick} 挂的回忆` : '路过的人 挂的回忆',
     url: row.url,
     source: 'cloud',
     nick,
@@ -55,7 +77,7 @@ export async function refreshCloud() {
   if (!cloudReady) return false;
   try {
     const [pRes, nRes] = await Promise.all([
-      fetch(`${BASE}/rest/v1/tree_photos?select=id,url,path,nick,created_at&order=created_at.desc&limit=60`, { headers: hdr() }),
+      fetch(`${BASE}/rest/v1/tree_photos?select=id,url,path,nick,owner,created_at&order=created_at.desc&limit=60`, { headers: hdr() }),
       fetch(`${BASE}/rest/v1/tree_notes?select=photo_id,nick,body,created_at&order=created_at.asc&limit=1500`, { headers: hdr() }),
     ]);
     if (!pRes.ok) throw new Error(`photos ${pRes.status}`);
@@ -132,7 +154,7 @@ export async function uploadCloudPhoto(file, nick) {
   const insRes = await fetch(`${BASE}/rest/v1/tree_photos`, {
     method: 'POST',
     headers: hdr({ 'Content-Type': 'application/json', Prefer: 'return=representation' }),
-    body: JSON.stringify({ url, path, nick: cleanNick(nick), tree_name: TREE_NAME }),
+    body: JSON.stringify({ url, path, nick: cleanNick(nick), owner: MY_OWNER, tree_name: TREE_NAME }),
   });
   if (!insRes.ok) throw new Error(`写入照片记录失败 ${insRes.status}`);
   const rows = await insRes.json();
@@ -172,4 +194,35 @@ export async function postCloudNote(photoId, nick, text) {
   const rows = await res.json();
   const row = Array.isArray(rows) ? rows[0] : null;
   return { nick: name, text: body, at: row ? (Date.parse(row.created_at) || Date.now()) : Date.now() };
+}
+
+// 删掉自己挂的一张照片：先删数据库记录（树上立刻消失），再尽力清掉存储桶里的原文件
+export async function deleteCloudPhoto(photo) {
+  if (!cloudReady || !photo || !photo.cloudId) return false;
+  const delRes = await fetch(`${BASE}/rest/v1/tree_photos?id=eq.${encodeURIComponent(photo.cloudId)}`, {
+    method: 'DELETE',
+    headers: hdr({ Prefer: 'return=minimal' }),
+  });
+  if (!delRes.ok) throw new Error(`删除失败 ${delRes.status}`);
+
+  if (photo.path) {
+    try {
+      await fetch(`${BASE}/storage/v1/object/${PHOTO_BUCKET}/${photo.path}`, {
+        method: 'DELETE',
+        headers: hdr({ Prefer: 'return=minimal' }),
+      });
+    } catch (err) {
+      console.warn('[cloud] 原文件没删掉，不影响树上显示：', err);
+    }
+  }
+  // 留言一并清掉，免得留下没有照片的孤儿留言
+  try {
+    await fetch(`${BASE}/rest/v1/tree_notes?photo_id=eq.${encodeURIComponent(photo.cloudId)}`, {
+      method: 'DELETE',
+      headers: hdr({ Prefer: 'return=minimal' }),
+    });
+  } catch {}
+  photoList = photoList.filter((p) => p.cloudId !== photo.cloudId);
+  delete noteMap[String(photo.cloudId)];
+  return true;
 }

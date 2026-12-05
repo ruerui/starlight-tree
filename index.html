@@ -1,10 +1,10 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Merry Christmas · 瑞星回忆林</title>
-  <link rel="stylesheet" href="./style.css?v=239" />
+  <link rel="stylesheet" href="./style.css?v=247" />
   <script type="importmap">
     {
       "imports": {
@@ -75,6 +75,11 @@
       <div class="action-col">
         <button class="action-btn" id="treeNameSaveBtn">✦ 保存树名</button>
         <button class="action-btn" id="hideNameBtn">◎ 隐藏名字：关</button>
+      </div>
+      <div class="dock-label" style="margin-top:10px">我的昵称（挂照片、留言都署这个名）</div>
+      <input class="dock-input" id="nickInput" maxlength="10" placeholder="给自己取个昵称（10 字内）" />
+      <div class="action-col">
+        <button class="action-btn" id="nickSaveBtn">✦ 保存昵称</button>
       </div>
     </div>
 
@@ -148,7 +153,7 @@
             <img class="window-blur-bg" id="polaroidBgImg" alt="" aria-hidden="true" />
             <img class="window-photo" id="polaroidImg" alt="回忆照片" />
           </div>
-          <img class="diamond-frame-png" src="./assets/diamond-frame.png" alt="" aria-hidden="true" />
+          <img class="particle-frame" src="./assets/particle-frame.svg" alt="" aria-hidden="true" />
           <span class="frame-glint g-crown" aria-hidden="true"></span>
           <span class="frame-glint g-tl" aria-hidden="true"></span>
           <span class="frame-glint g-r" aria-hidden="true"></span>
@@ -157,7 +162,7 @@
         <!-- 背面：满钻雪花相框 + 小猫咪手绘奶油便签纸（自适应内窗，随时敲字自动保存） -->
         <div class="polaroid-face polaroid-back">
           <div class="frame-window back-paper">
-            <img class="note-paper-bg" src="./assets/note-paper.png" alt="" aria-hidden="true" />
+            <img class="note-paper-bg" src="./assets/note-paper-heart.jpg" alt="" aria-hidden="true" />
             <div class="note-content">
               <div class="back-head">
                 <span id="polaroidBackTitle">✦ 回忆 #1 手记</span>
@@ -174,7 +179,7 @@
               </div>
             </div>
           </div>
-          <img class="diamond-frame-png" src="./assets/diamond-frame.png" alt="" aria-hidden="true" />
+          <img class="particle-frame" src="./assets/particle-frame.svg" alt="" aria-hidden="true" />
         </div>
       </div>
 
@@ -188,12 +193,13 @@
         <button class="nav-btn" id="flipPhotoBtn">↻ 翻面看留言</button>
         <button class="nav-btn" id="fitPhotoBtn" title="切换满框铺满或完整原图">⤢ 完整图</button>
         <button class="nav-btn" id="nextPhotoBtn">下一张 →</button>
+        <button class="nav-btn del-btn" id="deletePhotoBtn" hidden>🗑 删掉这张</button>
         <button class="nav-btn close-btn" id="closePhotoBtn">✕ 挂回树梢</button>
       </div>
     </div>
   </div>
 
   <div class="toast" id="toast"></div>
-  <script type="module" src="./js/interact.js?v=239"></script>
+  <script type="module" src="./js/interact.js?v=247"></script>
 </body>
 </html>

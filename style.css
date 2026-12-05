@@ -76,32 +76,33 @@ html, body {
 /* 上方星空里的竖排滚动留言（只有文字，上下滚） */
 .photo-marquee {
   position: fixed;
-  top: clamp(104px, 19vh, 210px);
-  left: clamp(20px, 5.5vw, 92px);
-  width: 186px;
-  height: 176px;
+  top: clamp(96px, 17vh, 196px);
+  left: clamp(20px, 5.5vw, 76px);
+  width: 178px;
+  height: 340px;
   z-index: 9;
   overflow: hidden;
   pointer-events: none;
-  opacity: .82;
-  -webkit-mask-image: linear-gradient(180deg, transparent, #000 16%, #000 84%, transparent);
-  mask-image: linear-gradient(180deg, transparent, #000 16%, #000 84%, transparent);
+  opacity: .9;
+  -webkit-mask-image: linear-gradient(180deg, rgba(0,0,0,.34) 0px, rgba(0,0,0,.34) 16px, #000 17px, #000 323px, rgba(0,0,0,.34) 324px, rgba(0,0,0,.34) 340px);
+  mask-image: linear-gradient(180deg, rgba(0,0,0,.34) 0px, rgba(0,0,0,.34) 16px, #000 17px, #000 323px, rgba(0,0,0,.34) 324px, rgba(0,0,0,.34) 340px);
 }
 .photo-marquee[hidden] { display: none; }
 .marquee-track { display: flex; flex-direction: column; width: 100%; will-change: transform; }
-.marquee-group { display: flex; flex-direction: column; gap: 9px; padding-bottom: 9px; }
+.marquee-group { display: flex; flex-direction: column; }
 .mq-line {
   font-size: 11px;
-  line-height: 1.55;
+  line-height: 17px;
+  height: 17px;
   letter-spacing: .01em;
   text-align: left;
   white-space: nowrap;
   overflow: hidden;
-  color: rgba(228, 255, 244, 0.66);
+  color: rgba(228, 255, 244, 0.72);
   text-shadow: 0 0 8px rgba(3, 14, 10, 0.9);
 }
 .mq-line b { color: #9cf3cc; font-weight: 500; }
-@keyframes marquee-run { from { transform: translateY(0); } to { transform: translateY(-50%); } }
+@keyframes marquee-run { from { transform: translateY(0); } to { transform: translateY(-50%); } } to { transform: translateY(-50%); } }
 /* 手机竖屏不出现 */
 @media (max-width: 720px) and (orientation: portrait) {
   .photo-marquee { display: none; }
@@ -360,13 +361,14 @@ html, body {
 .polaroid-card.flipped .polaroid-back {
   opacity: 1; visibility: visible; pointer-events: auto;
 }
-.diamond-frame-png {
+.particle-frame {
   position: absolute; inset: 0; width: 100%; height: 100%;
-  object-fit: contain; pointer-events: none; z-index: 3;
-  filter: drop-shadow(0 10px 18px rgba(0, 0, 0, 0.36)) drop-shadow(0 0 14px var(--title-glow));
+  object-fit: fill; pointer-events: none; z-index: 3;
+  filter: drop-shadow(0 14px 30px rgba(0, 0, 0, 0.34)) drop-shadow(0 0 10px rgba(120, 255, 205, 0.22));
 }
-.polaroid-back .diamond-frame-png {
-  filter: drop-shadow(0 0 12px var(--title-glow));
+}
+.polaroid-back .particle-frame {
+  filter: drop-shadow(0 0 12px rgba(60, 240, 160, 0.24));
 }
 .frame-window {
   position: absolute;
@@ -393,21 +395,21 @@ html, body {
   object-fit: contain;
 }
 
-/* 满钻雪花相框上的呼吸真钻十字星芒高光 */
+/* 粒子猫耳相框上的呼吸荧光星芒（换成绿色系） */
 .frame-glint {
   position: absolute; z-index: 4; width: 22px; height: 22px; pointer-events: none;
   background:
-    radial-gradient(circle, #ffffff 0%, rgba(220, 244, 255, 0.85) 18%, transparent 55%),
-    linear-gradient(90deg, transparent 0%, rgba(255,255,255,0.95) 50%, transparent 100%),
-    linear-gradient(0deg, transparent 0%, rgba(255,255,255,0.95) 50%, transparent 100%);
+    radial-gradient(circle, #ffffff 0%, rgba(150, 255, 205, 0.9) 18%, transparent 55%),
+    linear-gradient(90deg, transparent 0%, rgba(190, 255, 222, 0.95) 50%, transparent 100%),
+    linear-gradient(0deg, transparent 0%, rgba(190, 255, 222, 0.95) 50%, transparent 100%);
   background-size: 100% 100%, 100% 1.6px, 1.6px 100%;
   background-position: center; background-repeat: no-repeat;
   animation: glintSpark 2.8s ease-in-out infinite;
 }
-.frame-glint.g-crown { top: 10.8%; left: 50%; width: 30px; height: 30px; }
-.frame-glint.g-tl { top: 15.8%; left: 21%; animation-delay: 0.7s; }
-.frame-glint.g-r { top: 38.5%; left: 93.8%; animation-delay: 1.4s; }
-.frame-glint.g-br { top: 94.6%; left: 78%; animation-delay: 2.1s; }
+.frame-glint.g-crown { top: 13%; left: 50%; width: 26px; height: 26px; opacity: .8; }
+.frame-glint.g-tl { top: 20%; left: 18%; animation-delay: 0.7s; }
+.frame-glint.g-r { top: 40%; left: 92.5%; animation-delay: 1.4s; }
+.frame-glint.g-br { top: 92%; left: 79%; animation-delay: 2.1s; }
 
 .back-paper {
   position: absolute;
@@ -416,8 +418,8 @@ html, body {
 }
 .note-paper-bg {
   position: absolute; inset: 0; width: 100%; height: 100%;
-  object-fit: fill; pointer-events: none; z-index: 1;
-  filter: brightness(1.06) contrast(1.04) saturate(1.14);
+  object-fit: cover; pointer-events: none; z-index: 1;
+  filter: brightness(1.02) saturate(1.06);
 }
 .note-content {
   position: relative; z-index: 2;
@@ -425,17 +427,17 @@ html, body {
   display: flex; flex-direction: column;
   padding: 13% 11% 22% 11%;
 }
-.back-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; font-size: 13px; font-weight: 600; color: #7a573d; }
-.mini-btn { border: 1px solid rgba(154, 114, 80, 0.35); background: rgba(255, 250, 242, 0.85); color: #7a573d; border-radius: 999px; padding: 3px 10px; font-size: 11px; cursor: pointer; }
-.mini-btn:hover { background: #fff; border-color: #b4845a; }
+.back-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; font-size: 13px; font-weight: 600; color: #3f6b4e; }
+.mini-btn { border: 1px solid rgba(96, 138, 86, 0.38); background: rgba(255, 255, 255, 0.68); color: #3f6b4e; border-radius: 999px; padding: 3px 10px; font-size: 11px; cursor: pointer; }
+.mini-btn:hover { background: #fff; border-color: #6fa562; }
 .note-content textarea {
   flex: 1; width: 100%; border: 0; background: transparent;
-  color: #4f3828; font-size: 14.5px; line-height: 1.75;
+  color: #33523c; font-size: 14.5px; line-height: 1.75;
   resize: none; outline: none; font-family: inherit;
   user-select: text; -webkit-user-select: text;
 }
-.note-content textarea::placeholder { color: rgba(130, 96, 68, 0.52); }
-.back-foot { margin-top: 4px; text-align: right; font-size: 10.5px; color: #9c7a5c; }
+.note-content textarea::placeholder { color: rgba(70, 110, 80, 0.5); }
+.back-foot { margin-top: 4px; text-align: right; font-size: 10.5px; color: #6f8f66; }
 
 .polaroid-meta {
   display: flex; align-items: center; gap: 12px;
@@ -512,14 +514,14 @@ html, body {
   -webkit-overflow-scrolling: touch;
 }
 .note-item {
-  background: rgba(255, 252, 246, 0.72);
-  border: 1px solid rgba(180, 132, 90, 0.28);
+  background: rgba(255, 255, 255, 0.62);
+  border: 1px solid rgba(110, 150, 100, 0.3);
   border-radius: 10px;
   padding: 7px 9px;
 }
 .note-name {
   font-size: 11px;
-  color: #9a7250;
+  color: #5d7f57;
   margin-bottom: 2px;
 }
 .note-mine {
@@ -534,12 +536,12 @@ html, body {
 .note-text {
   font-size: 13px;
   line-height: 1.6;
-  color: #4f3828;
+  color: #33523c;
   word-break: break-word;
 }
 .note-empty {
   font-size: 11.5px;
-  color: rgba(130, 96, 68, 0.6);
+  color: rgba(80, 115, 80, 0.65);
   text-align: center;
   padding: 14px 0;
 }
@@ -547,10 +549,10 @@ html, body {
 .note-form { flex: none; display: flex; flex-direction: column; gap: 6px; }
 .note-nick {
   width: 100%;
-  border: 1px solid rgba(154, 114, 80, 0.3);
+  border: 1px solid rgba(110, 150, 100, 0.35);
   border-radius: 8px;
-  background: rgba(255, 250, 242, 0.9);
-  color: #5a3f2c;
+  background: rgba(255, 255, 255, 0.72);
+  color: #3d5c46;
   font-size: 12px;
   padding: 5px 9px;
   font-family: inherit;
@@ -560,9 +562,9 @@ html, body {
 .note-form textarea {
   flex: none !important;
   height: 62px !important;
-  border: 1px solid rgba(154, 114, 80, 0.3) !important;
+  border: 1px solid rgba(110, 150, 100, 0.35) !important;
   border-radius: 8px;
-  background: rgba(255, 250, 242, 0.9) !important;
+  background: rgba(255, 255, 255, 0.72) !important;
   padding: 6px 9px;
   font-size: 13px !important;
   line-height: 1.55 !important;
@@ -769,3 +771,5 @@ html, body {
   .dock { width: min(216px, 44vw); }
   .polaroid-card { height: min(72vh, 250px); width: calc(min(72vh, 250px) * 0.7084); }
 }
+
+/* 极细 ins 风相框：去掉旧满钻的四颗十字星芒 */.frame-glint { display: none !important; }

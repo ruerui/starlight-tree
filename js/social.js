@@ -85,14 +85,30 @@ export function filterPhotos(list) {
 
 // —— 照片背面留言 ——
 export function listNotes(photoId) {
-  if (onlinePublic()) {
-    const me = lastNick();
-    return cloudNoteRows(photoId).map((n) => ({ ...n, mine: !!me && n.nick === me }));
-  }
   const all = readState().notes;
-  const rows = all[photoId] || [];
-  const only = getMode() === 'private';
-  return rows.filter((n) => (only ? n.mine : true));
+  const localRows = (all[photoId] || [])
+    .filter((n) => !(n.nick === '路过的星星' && String(n.text || '').startsWith('这张好温柔')))  // 清掉早期塞的演示留言
+    .filter((n) => (getMode() === 'private' ? n.mine : true));
+
+  if (getMode() === 'private' || !cloudReady) return localRows;
+
+  // 公用树：云端留言 + 本机兜底留言一起显示（云端没连上也不会像"没留上"）
+  const me = lastNick();
+  const seen = new Set();
+  const rows = [];
+  cloudNoteRows(photoId).forEach((n) => {
+    const key = `${n.nick}|${n.text}`;
+    if (seen.has(key)) return;               // 同一句话重复提交的只留一条
+    seen.add(key);
+    rows.push({ ...n, mine: !!me && n.nick === me });
+  });
+  localRows.forEach((n) => {
+    const key = `${n.nick}|${n.text}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    rows.push(n);
+  });
+  return rows;
 }
 
 function rememberNick(nick) {
@@ -132,9 +148,16 @@ export function lastNick() {
   return readState().pickedNicks.last || '';
 }
 
+// 主动取/改昵称：上传照片、留言都默认用它
+export function setNick(nick) {
+  const clean = String(nick || '').trim().slice(0, 10);
+  if (clean) rememberNick(clean);
+  return clean;
+}
+
 // 给演示留一个"别人的留言"，方便看公用树的效果（只在没有云端时用）
 export function seedNotesIfEmpty(photoId) {
-  if (cloudReady && cloudLoaded()) return;   // 云端才是真的，不塞假留言
+  return;   // 不再塞演示留言，滚动带只显示真实留言
   const s = readState();
   if (s.notes[photoId] && s.notes[photoId].length) return;
   s.notes[photoId] = [
