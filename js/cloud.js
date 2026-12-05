@@ -90,12 +90,20 @@ function mapPhoto(row) {
   };
 }
 
+// 照片列表：表里有 owner 列就带上，没有就自动退回（否则整棵树一张照片都读不出来）
+async function fetchPhotoRows() {
+  const q = 'order=created_at.desc&limit=60';
+  const withOwner = await fetch(`${BASE}/rest/v1/tree_photos?select=id,url,path,nick,owner,created_at&${q}`, { headers: hdr() });
+  if (withOwner.ok) return withOwner;
+  return fetch(`${BASE}/rest/v1/tree_photos?select=id,url,path,nick,created_at&${q}`, { headers: hdr() });
+}
+
 // 拉取公共树上的全部照片与留言
 export async function refreshCloud() {
   if (!cloudReady) return false;
   try {
     const [pRes, nRes] = await Promise.all([
-      fetch(`${BASE}/rest/v1/tree_photos?select=id,url,path,nick,owner,created_at&order=created_at.desc&limit=60`, { headers: hdr() }),
+      fetchPhotoRows(),
       fetch(`${BASE}/rest/v1/tree_notes?select=id,photo_id,nick,body,created_at&order=created_at.asc&limit=1500`, { headers: hdr() }),
     ]);
     if (!pRes.ok) throw new Error(`photos ${pRes.status}`);
