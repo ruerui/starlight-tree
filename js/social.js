@@ -1,5 +1,9 @@
 // 星钻圣诞树 · 社交层（树名 / 公用树与私人树 / 照片背面留言）
-// 当前用本地存储实现，接口保持不变；接 Supabase 时只替换 storage 的读写实现即可。
+// 公用树接 Supabase：留言读写走云端；私人树和离线状态仍然走 localStorage 兜底。
+
+import {
+  cloudReady, cloudLoaded, cloudNoteRows, appendCloudNote, postCloudNote,
+} from './cloud.js';
 
 const KEY = 'xinzuan_social_v1';
 
@@ -29,6 +33,10 @@ function readState() {
 
 function writeState(next) {
   try { localStorage.setItem(KEY, JSON.stringify(next)); } catch {}
+}
+
+function onlinePublic() {
+  return getMode() === 'public' && cloudReady && cloudLoaded();
 }
 
 // —— 树名 ——
@@ -69,7 +77,7 @@ export function getTreeLabel() {
 }
 
 // —— 照片可见性 ——
-// 本地版：公用树 = 库存示例照 + 所有上传；私人树 = 只显示自己上传的
+// 公用树 = 库存示例照 + 本机上传 + 云端的照片；私人树 = 只显示自己上传的
 export function filterPhotos(list) {
   if (getMode() === 'private') return list.filter((p) => p.source === 'upload');
   return list;
@@ -77,21 +85,45 @@ export function filterPhotos(list) {
 
 // —— 照片背面留言 ——
 export function listNotes(photoId) {
+  if (onlinePublic()) {
+    const me = lastNick();
+    return cloudNoteRows(photoId).map((n) => ({ ...n, mine: !!me && n.nick === me }));
+  }
   const all = readState().notes;
   const rows = all[photoId] || [];
   const only = getMode() === 'private';
   return rows.filter((n) => (only ? n.mine : true));
 }
 
-export function addNote(photoId, nick, text) {
+function rememberNick(nick) {
   const s = readState();
+  s.pickedNicks.last = nick;
+  writeState(s);
+}
+
+export async function addNote(photoId, nick, text) {
   const cleanText = String(text || '').trim().slice(0, 80);
   if (!cleanText) return null;
   const cleanNick = String(nick || '').trim().slice(0, 10) || '匿名星旅人';
+  rememberNick(cleanNick);
+
+  // 公共树：优先写云端，所有人立刻能看见
+  if (getMode() === 'public' && cloudReady) {
+    try {
+      const row = await postCloudNote(photoId, cleanNick, cleanText);
+      if (row) {
+        appendCloudNote(photoId, row);
+        return { ...row, mine: true };
+      }
+    } catch (err) {
+      console.warn('[social] 留言没写上云端，先存在本机：', err);
+    }
+  }
+
+  const s = readState();
   const row = { nick: cleanNick, text: cleanText, at: Date.now(), mine: true };
   if (!s.notes[photoId]) s.notes[photoId] = [];
   s.notes[photoId].push(row);
-  s.pickedNicks.last = cleanNick;
   writeState(s);
   return row;
 }
@@ -100,8 +132,9 @@ export function lastNick() {
   return readState().pickedNicks.last || '';
 }
 
-// 给演示留一个"别人的留言"，方便看公用树的效果
+// 给演示留一个"别人的留言"，方便看公用树的效果（只在没有云端时用）
 export function seedNotesIfEmpty(photoId) {
+  if (cloudReady && cloudLoaded()) return;   // 云端才是真的，不塞假留言
   const s = readState();
   if (s.notes[photoId] && s.notes[photoId].length) return;
   s.notes[photoId] = [

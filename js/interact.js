@@ -3,6 +3,7 @@ import { createStarlightScene } from './scene.js';
 import { createGestureController } from './gestures.js';
 import { loadPhotoNotes, savePhotoNote, loadWishes, saveWish } from './config.js';
 import { loadAllPhotos, saveUploadedFiles, clearUploadedPhotos } from './photoStore.js';
+import { cloudReady, refreshCloud, uploadCloudPhotos } from './cloud.js';
 import {
   getMode, setMode, getTreeProfile, setTreeName, setHideName, getTreeLabel,
   filterPhotos, listNotes, addNote, lastNick, seedNotesIfEmpty,
@@ -126,11 +127,37 @@ $('hideNameBtn').addEventListener('click', () => {
 });
 
 refreshTreeLabel();
-syncPhotos(true);
+// 先渲染本地相册，再拉一次云端的公共树照片，拿到后立刻补挂上去
+(async () => {
+  await syncPhotos(true);
+  if (cloudReady && await refreshCloud()) await syncPhotos(true);
+})();
 
 $('photoFileInput').addEventListener('change', async (e) => {
-  const added = await saveUploadedFiles(e.target.files);
+  const files = Array.from(e.target.files || []).filter((f) => String(f.type).startsWith('image/'));
   e.target.value = '';
+  if (!files.length) return;
+
+  // 公共树在线：照片直接进云端，所有人都能看到（不再存一份本地的，免得出现两张一样的）
+  if (cloudReady) {
+    showToast('正在挂到公共树上…');
+    const { photos: uploaded, failed } = await uploadCloudPhotos(files, lastNick());
+    if (uploaded.length) {
+      await refreshCloud();
+      await syncPhotos(true);
+      showToast(failed
+        ? `已挂上 ${uploaded.length} 张，${failed} 张没传上去 ✦`
+        : `已挂到公共树上，大家都看得到 ✦`);
+      return;
+    }
+    // 云端全挂了，退回本地，至少自己还能看
+    const added = await saveUploadedFiles(files);
+    await syncPhotos(true);
+    showToast(added.length ? '云端没连上，先存在本机浏览器里了' : '照片没挂上去，再试一次吧');
+    return;
+  }
+
+  const added = await saveUploadedFiles(files);
   if (!added.length) return;
   await syncPhotos(true);
   showToast(`已添加 ${added.length} 张照片并保存在本机浏览器 ✦`);
@@ -416,8 +443,8 @@ function renderNoteList(photoId) {
   }
   listEl.innerHTML = rows.map((n) => `
     <div class="note-item">
-      <div class="note-name">${n.nick}${n.mine ? ' <span class="note-mine">我</span>' : ''}</div>
-      <div class="note-text">${n.text}</div>
+      <div class="note-name">${escHtml(n.nick)}${n.mine ? ' <span class="note-mine">我</span>' : ''}</div>
+      <div class="note-text">${escHtml(n.text)}</div>
     </div>`).join('');
   listEl.scrollTop = listEl.scrollHeight;
 }
@@ -426,18 +453,25 @@ noteInput.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) $('noteSendBtn').click();
 });
 
-$('noteSendBtn').addEventListener('click', () => {
+$('noteSendBtn').addEventListener('click', async () => {
   if (currentPhotoIdx < 0) return;
   const item = app.photos[currentPhotoIdx];
-  const row = addNote(item.id, $('noteNickInput').value, noteInput.value);
-  if (!row) {  return; }
-  noteInput.value = '';
-  $('noteNickInput').value = row.nick;
-  renderNoteList(item.id);
-  buildMarquee();
-  $('noteSavedTip').textContent = getMode() === 'private'
-    ? '已留在我的树上 ✓' : '已公开留在公用树上 ✓';
-  refreshNotePreview(item.id);
+  const btn = $('noteSendBtn');
+  if (btn.dataset.busy === '1') return;
+  btn.dataset.busy = '1';
+  try {
+    const row = await addNote(item.id, $('noteNickInput').value, noteInput.value);
+    if (!row) { return; }
+    noteInput.value = '';
+    $('noteNickInput').value = row.nick;
+    renderNoteList(item.id);
+    buildMarquee();
+    $('noteSavedTip').textContent = getMode() === 'private'
+      ? '已留在我的树上 ✓' : '已公开留在公用树上 ✓';
+    refreshNotePreview(item.id);
+  } finally {
+    btn.dataset.busy = '0';
+  }
 });
 
 window.addEventListener('keydown', (e) => {

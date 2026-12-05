@@ -1,4 +1,5 @@
 // 星钻圣诞树 · 通用开源相册引擎（自动读取 photos/manifest.json + 浏览器 IndexedDB 持久化用户上传照片）
+import { cloudPhotos } from './cloud.js';
 
 const DB_NAME = 'xinzuan_tree_photos_v1';
 const STORE_NAME = 'uploads';
@@ -92,7 +93,8 @@ export async function loadFolderPhotos() {
 
 export async function loadAllPhotos() {
   const [folderList, uploadList] = await Promise.all([loadFolderPhotos(), loadUploadedPhotos()]);
-  const all = [...folderList, ...uploadList];
+  const cloudList = cloudPhotos();
+  const all = [...folderList, ...uploadList, ...cloudList];
   return all.map((item, idx) => ({
     ...item,
     index: idx,
