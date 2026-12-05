@@ -2,7 +2,7 @@
 // 公用树接 Supabase：留言读写走云端；私人树和离线状态仍然走 localStorage 兜底。
 
 import {
-  cloudReady, cloudLoaded, cloudNoteRows, appendCloudNote, postCloudNote,
+  cloudReady, cloudLoaded, cloudNoteRows, appendCloudNote, postCloudNote, deleteCloudNote,
 } from './cloud.js';
 
 const KEY = 'xinzuan_social_v1';
@@ -146,6 +146,20 @@ export async function addNote(photoId, nick, text) {
 
 export function lastNick() {
   return readState().pickedNicks.last || '';
+}
+
+// 删掉一条自己留的言：云端和本机都清，别删完又冒出来
+export async function deleteNote(photoId, note) {
+  if (!note) return false;
+  if (cloudReady && note.id) {
+    try { await deleteCloudNote(note.id); }
+    catch (err) { console.warn('[social] 云端留言没删掉：', err); }
+  }
+  const s = readState();
+  const rows = s.notes[photoId] || [];
+  s.notes[photoId] = rows.filter((n) => !(n.nick === note.nick && n.text === note.text));
+  writeState(s);
+  return true;
 }
 
 // 主动取/改昵称：上传照片、留言都默认用它

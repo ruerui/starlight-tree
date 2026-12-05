@@ -6,7 +6,7 @@ import { loadAllPhotos, saveUploadedFiles, clearUploadedPhotos, deleteUploadedPh
 import { cloudReady, refreshCloud, uploadCloudPhotos, deleteCloudPhoto, isMyCloudPhoto } from './cloud.js';
 import {
   getMode, setMode, getTreeProfile, setTreeName, setHideName, getTreeLabel,
-  filterPhotos, listNotes, addNote, lastNick, setNick, seedNotesIfEmpty,
+  filterPhotos, listNotes, addNote, deleteNote, lastNick, setNick, seedNotesIfEmpty,
 } from './social.js';
 
 const $ = (id) => document.getElementById(id);
@@ -527,6 +527,122 @@ $('deletePhotoBtn').addEventListener('click', async (e) => {
   }
 });
 photoModal.addEventListener('click', (e) => { if (e.target === photoModal) closePolaroid(); });
+
+// —— 「查看我添加的图片」：集中管理自己挂的照片与背面留言 ——
+const myPhotosModal = $('myPhotosModal');
+const myPhotosList = $('myPhotosList');
+
+function myPhotos() {
+  const mine = [];
+  const others = [];
+  (app.photos || []).forEach((p) => {
+    if (p.source === 'upload' || isMyCloudPhoto(p)) mine.push(p);
+    else if (p.source === 'cloud') others.push(p);
+  });
+  return { mine, others };
+}
+
+function renderMyPhotos() {
+  if (!myPhotosList) return;
+  const { mine, others } = myPhotos();
+  if (!mine.length && !others.length) {
+    myPhotosList.innerHTML = '<div class="my-empty">你还没有挂过照片，点「＋ 添加回忆照片」挂第一张吧 ✦</div>';
+    return;
+  }
+
+  const card = (p, deletable) => {
+    const notes = listNotes(p.id);
+    const noteHtml = notes.length
+      ? notes.map((n, i) => `<div class="my-note">
+          <span class="my-note-txt"><b>${escHtml(n.nick || '路过的人')}</b> ${escHtml(n.text)}</span>
+          ${n.mine ? `<button class="my-note-del" data-photo="${escHtml(p.id)}" data-note="${i}">删留言</button>` : ''}
+        </div>`).join('')
+      : '<div class="my-note-empty">这张还没有留言</div>';
+    return `<div class="my-item">
+      <img class="my-thumb" src="${escHtml(p.url)}" alt="" loading="lazy" />
+      <div class="my-info">
+        <div class="my-name">✦ ${escHtml(photoDisplayTitle(p))}</div>
+        <div class="my-sub">${notes.length ? `${notes.length} 条留言` : '还没有留言'}</div>
+        <div class="my-notes">${noteHtml}</div>
+      </div>
+      ${deletable
+        ? `<button class="my-del" data-photo="${escHtml(p.id)}">删除照片</button>`
+        : '<span class="my-lock">别人的照片<br />只能本人删</span>'}
+    </div>`;
+  };
+
+  const part = [];
+  if (mine.length) part.push(`<div class="my-group">我挂的（${mine.length}）</div>${mine.map((p) => card(p, true)).join('')}`);
+  if (others.length) part.push(`<div class="my-group">公共树上其他人挂的（${others.length}）</div>${others.map((p) => card(p, false)).join('')}`);
+  myPhotosList.innerHTML = part.join('');
+}
+
+async function removePhoto(item) {
+  if (!item) return false;
+  if (item.source === 'cloud') {
+    await deleteCloudPhoto(item);
+    await refreshCloud();
+  } else {
+    await deleteUploadedPhoto(item.id);
+  }
+  await syncPhotos(true);
+  return true;
+}
+
+if ($('myPhotosBtn')) {
+  $('myPhotosBtn').addEventListener('click', () => {
+    renderMyPhotos();
+    myPhotosModal.hidden = false;
+  });
+}
+if ($('myPhotosCloseBtn')) {
+  $('myPhotosCloseBtn').addEventListener('click', () => { myPhotosModal.hidden = true; });
+}
+myPhotosModal.addEventListener('click', (e) => { if (e.target === myPhotosModal) myPhotosModal.hidden = true; });
+
+myPhotosList.addEventListener('click', async (e) => {
+  const noteBtn = e.target.closest('.my-note-del');
+  if (noteBtn) {
+    const photoId = noteBtn.dataset.photo;
+    const note = listNotes(photoId)[Number(noteBtn.dataset.note)];
+    if (!note) { renderMyPhotos(); return; }
+    if (!window.confirm(`删掉这条留言？\n\n${note.nick || '路过的人'}：${note.text}`)) return;
+    noteBtn.disabled = true;
+    try {
+      await deleteNote(photoId, note);
+      renderMyPhotos();
+      buildMarquee();
+      if (currentPhotoIdx >= 0 && app.photos[currentPhotoIdx] && app.photos[currentPhotoIdx].id === photoId) {
+        renderNoteList(photoId);
+        refreshNotePreview(photoId);
+      }
+      showToast('这条留言删掉了 ✦');
+    } catch (err) {
+      console.warn('[myPhotos] 留言没删掉：', err);
+      showToast('留言没删掉，可能是网络问题，等一下再试');
+      noteBtn.disabled = false;
+    }
+    return;
+  }
+
+  const delBtn = e.target.closest('.my-del');
+  if (delBtn) {
+    const item = (app.photos || []).find((p) => p.id === delBtn.dataset.photo);
+    if (!item) { renderMyPhotos(); return; }
+    if (!window.confirm('把这张回忆从树上取下来？照片和它背面的留言都会一起删掉，找不回来')) return;
+    delBtn.disabled = true;
+    try {
+      await removePhoto(item);
+      renderMyPhotos();
+      buildMarquee();
+      showToast('这张回忆已经取下来了 ✦');
+    } catch (err) {
+      console.warn('[myPhotos] 照片没删掉：', err);
+      showToast('没删掉，可能是网络问题，等一下再试');
+      delBtn.disabled = false;
+    }
+  }
+});
 
 function renderNoteList(photoId) {
   const listEl = $('noteList');

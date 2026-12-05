@@ -773,3 +773,116 @@ html, body {
 }
 
 /* 极细 ins 风相框：去掉旧满钻的四颗十字星芒 */.frame-glint { display: none !important; }
+
+/* —— 我添加的图片面板 —— */
+.my-photos-card {
+  width: min(560px, 92vw);
+  max-height: 82vh;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 20px 20px 16px;
+  border-radius: 20px;
+  background: rgba(8, 26, 20, 0.94);
+  border: 1px solid rgba(120, 255, 205, 0.28);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.55), 0 0 26px rgba(90, 255, 190, 0.14);
+  color: #e4fff4;
+  backdrop-filter: blur(10px);
+}
+.my-photos-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 15px;
+  letter-spacing: .04em;
+  color: #c9ffe8;
+}
+.my-photos-tip {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: rgba(200, 245, 226, 0.62);
+}
+.my-photos-list {
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-right: 4px;
+}
+.my-empty {
+  padding: 26px 8px;
+  text-align: center;
+  font-size: 12.5px;
+  color: rgba(200, 245, 226, 0.6);
+}
+.my-item {
+  display: flex;
+  gap: 12px;
+  padding: 10px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(120, 255, 205, 0.16);
+}
+.my-thumb {
+  width: 62px;
+  height: 84px;
+  flex: none;
+  object-fit: cover;
+  border-radius: 8px;
+  border: 1px solid rgba(120, 255, 205, 0.22);
+  background: rgba(0, 0, 0, 0.4);
+}
+.my-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+.my-name { font-size: 12.5px; color: #b8ffe0; }
+.my-sub { font-size: 11px; color: rgba(200, 245, 226, 0.5); }
+.my-notes { display: flex; flex-direction: column; gap: 4px; margin-top: 2px; }
+.my-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: rgba(232, 255, 246, 0.82);
+}
+.my-note-txt { flex: 1; min-width: 0; word-break: break-all; }
+.my-note-txt b { color: #9cf3cc; font-weight: 500; }
+.my-note-del {
+  flex: none;
+  padding: 1px 8px;
+  font-size: 10.5px;
+  border-radius: 999px;
+  cursor: pointer;
+  color: rgba(255, 200, 200, 0.9);
+  background: rgba(255, 120, 120, 0.12);
+  border: 1px solid rgba(255, 140, 140, 0.35);
+}
+.my-note-del:hover { background: rgba(255, 120, 120, 0.24); }
+.my-note-empty { font-size: 11px; color: rgba(200, 245, 226, 0.42); }
+.my-del {
+  flex: none;
+  align-self: center;
+  padding: 6px 12px;
+  font-size: 11.5px;
+  border-radius: 999px;
+  cursor: pointer;
+  color: rgba(255, 208, 208, 0.95);
+  background: rgba(255, 90, 90, 0.14);
+  border: 1px solid rgba(255, 130, 130, 0.4);
+}
+.my-del:hover { background: rgba(255, 90, 90, 0.26); }
+.my-del:disabled, .my-note-del:disabled { opacity: .45; cursor: default; }
+.my-group {
+  margin: 6px 0 2px;
+  font-size: 11px;
+  letter-spacing: .06em;
+  color: rgba(160, 240, 210, 0.55);
+}
+.my-lock {
+  flex: none;
+  align-self: center;
+  text-align: center;
+  font-size: 10.5px;
+  line-height: 1.4;
+  color: rgba(200, 245, 226, 0.35);
+}

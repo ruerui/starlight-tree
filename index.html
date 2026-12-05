@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Merry Christmas · 瑞星回忆林</title>
-  <link rel="stylesheet" href="./style.css?v=247" />
+  <link rel="stylesheet" href="./style.css?v=249" />
   <script type="importmap">
     {
       "imports": {
@@ -80,6 +80,7 @@
       <input class="dock-input" id="nickInput" maxlength="10" placeholder="给自己取个昵称（10 字内）" />
       <div class="action-col">
         <button class="action-btn" id="nickSaveBtn">✦ 保存昵称</button>
+        <button class="action-btn" id="myPhotosBtn">🖼 查看我添加的图片</button>
       </div>
     </div>
 
@@ -199,7 +200,19 @@
     </div>
   </div>
 
+  <!-- 我添加的图片：集中管理自己挂的照片和背面留言 -->
+  <div class="modal-mask" id="myPhotosModal" hidden>
+    <div class="my-photos-card">
+      <div class="my-photos-head">
+        <span>🖼 我添加的图片</span>
+        <button class="ghost-btn" id="myPhotosCloseBtn">关闭 ✕</button>
+      </div>
+      <p class="my-photos-tip">这里只有你挂的照片；照片和下面的留言都可以删，删了树上就一起没了。</p>
+      <div class="my-photos-list" id="myPhotosList"></div>
+    </div>
+  </div>
+
   <div class="toast" id="toast"></div>
-  <script type="module" src="./js/interact.js?v=247"></script>
+  <script type="module" src="./js/interact.js?v=249"></script>
 </body>
 </html>

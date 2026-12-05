@@ -37,8 +37,26 @@ function readOwner() {
 }
 export const MY_OWNER = readOwner();
 
+// 本机记下自己传过的云端照片 id（表里没有 owner 列时也能认出哪些是自己挂的）
+const MINE_KEY = 'xinzuan_my_cloud_ids_v1';
+export function myCloudIds() {
+  try { return JSON.parse(localStorage.getItem(MINE_KEY) || '[]'); } catch { return []; }
+}
+function rememberMyCloudId(id) {
+  if (!id) return;
+  try {
+    const list = myCloudIds();
+    if (!list.includes(id)) {
+      list.push(id);
+      localStorage.setItem(MINE_KEY, JSON.stringify(list.slice(-300)));
+    }
+  } catch {}
+}
+
 export function isMyCloudPhoto(p) {
-  return !!(p && p.source === 'cloud' && p.owner && p.owner === MY_OWNER);
+  if (!(p && p.source === 'cloud')) return false;
+  if (p.owner && p.owner === MY_OWNER) return true;
+  return !!p.cloudId && myCloudIds().includes(String(p.cloudId));
 }
 
 // —— 内存缓存：给同步渲染用（listNotes / loadAllPhotos 都是同步接口）——
@@ -78,7 +96,7 @@ export async function refreshCloud() {
   try {
     const [pRes, nRes] = await Promise.all([
       fetch(`${BASE}/rest/v1/tree_photos?select=id,url,path,nick,owner,created_at&order=created_at.desc&limit=60`, { headers: hdr() }),
-      fetch(`${BASE}/rest/v1/tree_notes?select=photo_id,nick,body,created_at&order=created_at.asc&limit=1500`, { headers: hdr() }),
+      fetch(`${BASE}/rest/v1/tree_notes?select=id,photo_id,nick,body,created_at&order=created_at.asc&limit=1500`, { headers: hdr() }),
     ]);
     if (!pRes.ok) throw new Error(`photos ${pRes.status}`);
     const rows = await pRes.json();
@@ -91,6 +109,7 @@ export async function refreshCloud() {
         if (!r || !r.photo_id || !r.body) return;
         const key = String(r.photo_id);
         (next[key] = next[key] || []).push({
+          id: String(r.id || ''),
           nick: String(r.nick || '').trim() || '匿名星旅人',
           text: String(r.body),
           at: Date.parse(r.created_at) || 0,
@@ -151,14 +170,19 @@ export async function uploadCloudPhoto(file, nick) {
   if (!upRes.ok) throw new Error(`上传照片失败 ${upRes.status}`);
 
   const url = `${BASE}/storage/v1/object/public/${PHOTO_BUCKET}/${path}`;
-  const insRes = await fetch(`${BASE}/rest/v1/tree_photos`, {
+  const baseBody = { url, path, nick: cleanNick(nick), tree_name: TREE_NAME };
+  const post = (body) => fetch(`${BASE}/rest/v1/tree_photos`, {
     method: 'POST',
     headers: hdr({ 'Content-Type': 'application/json', Prefer: 'return=representation' }),
-    body: JSON.stringify({ url, path, nick: cleanNick(nick), owner: MY_OWNER, tree_name: TREE_NAME }),
+    body: JSON.stringify(body),
   });
+  // 表里有 owner 列就带上归属；没有这个列时自动退回，不让整次上传失败
+  let insRes = await post({ ...baseBody, owner: MY_OWNER });
+  if (!insRes.ok && insRes.status === 400) insRes = await post(baseBody);
   if (!insRes.ok) throw new Error(`写入照片记录失败 ${insRes.status}`);
   const rows = await insRes.json();
   const row = Array.isArray(rows) ? rows[0] : null;
+  if (row && row.id) rememberMyCloudId(String(row.id));
   return row ? mapPhoto(row) : null;
 }
 
@@ -193,7 +217,26 @@ export async function postCloudNote(photoId, nick, text) {
   if (!res.ok) throw new Error(`留言写入失败 ${res.status}`);
   const rows = await res.json();
   const row = Array.isArray(rows) ? rows[0] : null;
-  return { nick: name, text: body, at: row ? (Date.parse(row.created_at) || Date.now()) : Date.now() };
+  return {
+    id: row ? String(row.id || '') : '',
+    nick: name,
+    text: body,
+    at: row ? (Date.parse(row.created_at) || Date.now()) : Date.now(),
+  };
+}
+
+// 删掉某一条留言（只删这一条，不碰照片）
+export async function deleteCloudNote(noteId) {
+  if (!cloudReady || !noteId) return false;
+  const res = await fetch(`${BASE}/rest/v1/tree_notes?id=eq.${encodeURIComponent(noteId)}`, {
+    method: 'DELETE',
+    headers: hdr({ Prefer: 'return=minimal' }),
+  });
+  if (!res.ok) throw new Error(`留言删除失败 ${res.status}`);
+  Object.keys(noteMap).forEach((key) => {
+    noteMap[key] = (noteMap[key] || []).filter((n) => n.id !== noteId);
+  });
+  return true;
 }
 
 // 删掉自己挂的一张照片：先删数据库记录（树上立刻消失），再尽力清掉存储桶里的原文件
