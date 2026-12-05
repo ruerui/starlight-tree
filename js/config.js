@@ -235,55 +235,31 @@ function decorateTreeSurface(tree, births, heights, isAccent, count, startIdx) {
       put(angle, h, ox * s, oy * s, accent);
     });
   };
-  // 大小不做统一，随机取几档，避免"一套模板复制粘贴"的雷同感
-  const sizes = [0.62, 0.74, 0.86, 0.98, 1.12, 1.30];
-  const pickSize = (bias = 0) => sizes[Math.min(sizes.length - 1, Math.max(0,
-    Math.round(Math.random() * (sizes.length - 1) + bias)))] * (0.94 + Math.random() * 0.12);
-
-  const GAP_H = 0.0118;              // 五线谱线距（归一化高度）
-  const staves = [
-    { a0: 0.48, span: 1.36, h: 0.545,
-      notes: ['quarter', 'eighth', 'sixteenth', 'dottedquarter', 'twobeam', 'sharp'] },
-    { a0: 3.34, span: 1.22, h: 0.365,
-      notes: ['half', 'fourbeam', 'sixteenth', 'dottedhalf', 'eighth', 'whole'] },
+  // 均匀铺开：24 个小音符，角度等分、高度按黄金比例错开、尺寸只有小档
+  // （原来两块五线谱 + 一堆大号符号会糊成白块，还会留下大片空白）
+  const GLYPH_KINDS = [
+    'quarter', 'eighth', 'sixteenth', 'dottedquarter', 'twobeam', 'sharp',
+    'half', 'fourbeam', 'whole', 'dottedhalf', 'flat', 'eighth',
   ];
-
-  staves.forEach((staff) => {
-    for (let j = 0; j < 5; j++) {
-      const dh = (j - 2) * GAP_H;
-      for (let k = 0; k < 150; k++) {
-        const t = Math.random();
-        const angle = staff.a0 + staff.span * t;
-        put(angle, staff.h + dh + (Math.random() - 0.5) * 0.0009,
-          (Math.random() - 0.5) * 0.022, (Math.random() - 0.5) * 0.022, 0.42);
-      }
-    }
-    // 谱面上的音符：音高落在线与间上，大小与种类都错开
-    const slots = [-1.5, -0.5, 1.0, 0.0, 1.5, -1.0];
-    staff.notes.forEach((kind, n) => {
-      const t = 0.18 + (n + 0.30) / (staff.notes.length + 0.6);
-      const angle = staff.a0 + staff.span * t;
-      const h = staff.h + slots[n % slots.length] * GAP_H;
-      drawGlyph(kind, angle, h, pickSize(-0.8) * 0.95, 0.54, 430);
-    });
-  });
-
-  // 树身上浮着的零散符号：三种谱号 + 各种音符 + 升降号 + 装饰记号
-  const floats = [
-    ['sharp', 0.90, 0.715, 3], ['whole', 2.26, 0.615, 4], ['sharp', 4.48, 0.455, 3],
-    ['sixteenth', 5.66, 0.235, 1], ['quarter', 1.72, 0.805, 1], ['dottedhalf', 3.92, 0.565, 3],
-    ['eighth', 5.08, 0.355, 2], ['dottedquarter', 0.34, 0.435, 1], ['whole', 2.92, 0.775, 1],
-    ['quarter', 4.02, 0.335, 0], ['eighth', 5.36, 0.115, 0], ['dottedhalf', 1.30, 0.545, 1],
-  ];
-  floats.forEach(([kind, angle, h, bias]) => {
-    drawGlyph(kind, angle, h, pickSize(bias), 0.56, 430);
-  });
+  const GLYPH_N = 24;
+  const PER_GLYPH = 118;
+  for (let g = 0; g < GLYPH_N; g++) {
+    const kind = GLYPH_KINDS[g % GLYPH_KINDS.length];
+    const angle = (g / GLYPH_N) * Math.PI * 2 + (Math.random() - 0.5) * 0.10;
+    // 高度按 (g * 7) mod 24 打散，保证同一角度附近不会上下撞在一起
+    const h = 0.14 + 0.70 * (((g * 7) % GLYPH_N) / (GLYPH_N - 1));
+    const s = 0.40 + (g % 3) * 0.05;
+    drawGlyph(kind, angle, h, s * (0.95 + Math.random() * 0.1), 0.56, PER_GLYPH);
+  }
 
   const room = count - startIdx;
   const n = Math.min(layout.length, room);
+  // 均匀抽稀：整张装饰图稿上等间距取点，避免粒子全挤在开头那一小段（会糊成一团白）
+  const stride = n > 0 ? layout.length / n : 1;
   for (let k = 0; k < n; k++) {
     const i = startIdx + k;
-    const [x, y, z, h, accent] = layout[k];
+    const pick = Math.min(layout.length - 1, Math.floor(k * stride + Math.random() * stride));
+    const [x, y, z, h, accent] = layout[pick];
     tree[i * 3] = x;
     tree[i * 3 + 1] = y;
     tree[i * 3 + 2] = z;
@@ -375,7 +351,7 @@ export function buildTreeSandPositions(count) {
   }
 
   // 从树身外壳里让出一小部分粒子，拼成音符与五线谱
-  const decoStart = spiralCount + Math.round((count - spiralCount) * 0.02);
+  const decoStart = spiralCount + Math.round((count - spiralCount) * 0.045);
   const decoCount = decorateTreeSurface(tree, births, heights, isAccent, count, decoStart);
 
   return { tree, ring, galaxy, nebula, births, heights, isAccent, decoStart, decoCount };
