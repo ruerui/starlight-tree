@@ -1173,6 +1173,8 @@ function ensureAnalyser() {
 }
 
 function getBoxAudio(track) {
+  // 曲目②优先复用页面开头预加载的那个元素，别拿两个元素同时放同一首歌
+  if (track === 2 && window.__bgm) return { el: window.__bgm };
   if (boxCache[track]) return boxCache[track];
   const el = new Audio(`./assets/${track === 2 ? 'musicbox2' : 'musicbox'}.m4a?v=203`);
   el.loop = true;
@@ -1191,83 +1193,59 @@ function markBoxUI(track, on) {
   });
 }
 
-async function startBox(track) {
-  await ensureAudioCtx();
-  stopAllAudio();
-  ensureAnalyser();
-  try {
-    const { el } = getBoxAudio(track);
-    window.__dbg.push('el ' + (el ? 'ok' : 'null'));
-    el.currentTime = 0;
-    await el.play();
-    boxEl = el;
-    boxIsAudio = true;
-    boxTrack = track;
-    audioMode = 'box';
-    window.__boxEl = el;
-    clearInterval(boxTimer);
-    boxTimer = setInterval(pulseVisual, 170);   // 音频直出后，视觉用模拟节拍
-    markBoxUI(track, true);
-    
-  } catch (err) {
-    console.warn('[music] 音频元素播放失败，先用合成音顶着：', err);
-    audioMode = 'box';
-    boxIsAudio = false;
-    playBoxNote();
-    boxTimer = setInterval(playBoxNote, 250);
-    markBoxUI(track, true);
-
+// 开始放某首曲目：整段里不 await 任何异步，保证 play() 就在用户手势的同步栈里（手机才肯放）
+function startBox(track) {
+  const { el } = getBoxAudio(track);
+  if (boxEl && boxEl !== el) { try { boxEl.pause(); } catch {} }
+  if (audioEl) { try { audioEl.pause(); } catch {} }
+  if (liveStream) { liveStream.getTracks().forEach((t) => t.stop()); liveStream = null; }
+  try { el.currentTime = 0; } catch {}
+  boxEl = el;
+  boxIsAudio = true;
+  boxTrack = track;
+  audioMode = 'box';
+  window.__boxEl = el;
+  clearInterval(boxTimer);
+  boxTimer = setInterval(pulseVisual, 170);
+  markBoxUI(track, true);
+  const p = el.play();
+  if (p && p.catch) {
+    p.catch((err) => {
+      console.warn('[music] 播放被拦：', err && err.name);
+      if (boxEl === el) { boxEl = null; boxIsAudio = false; audioMode = 'off'; markBoxUI(track, false); }
+    });
   }
+  return p;
 }
 
-$('musicBtn').addEventListener('click', async () => {
+$('musicBtn').addEventListener('click', () => {
   if (audioMode === 'box' || audioMode === 'file') {
     stopAllAudio();
     markBoxUI(boxTrack, false);
     try { localStorage.setItem('rui_tree_music_off', '1'); } catch {}
     return;
   }
-  await ensureAudioCtx();
-  stopAllAudio();
   try { localStorage.removeItem('rui_tree_music_off'); } catch {}
   if (audioEl) {
     audioMode = 'file';
-    await audioEl.play();
+    audioEl.play();
     $('musicBtn').textContent = '♪ 本地音乐律动：开';
     $('musicBtn').classList.add('active');
     
   } else {
-    await startBox(boxTrack);
+    startBox(boxTrack);
   }
 });
 
 // 打开页面默认放曲目 ②：进来先试一次；被浏览器拦住后，每次点/摸屏幕都在手势里同步开播
 function kickMusic() {
   if (audioMode === 'file') return;
+  if (window.__bgm && !window.__bgm.paused) { adoptBgm(); return; }   // 页面开头那段已经放起来了，只接管 UI
   if (audioMode === 'box' && boxEl && !boxEl.paused) return;
   let off = '';
   try { off = localStorage.getItem('rui_tree_music_off') || ''; } catch {}
   if (off === '1') return;
-  try {
-    if (audioEl) audioEl.pause();
-    if (liveStream) { liveStream.getTracks().forEach((t) => t.stop()); liveStream = null; }
-    const { el } = getBoxAudio(boxTrack);   // 同步拿到已预加载的元素
-    el.currentTime = 0;
-    const p = el.play();                    // 必须在手势里同步调用，手机才肯放
-    boxEl = el;
-    audioMode = 'box';
-    clearInterval(boxTimer);
-    boxTimer = setInterval(pulseVisual, 170);
-    markBoxUI(boxTrack, true);
-    if (p && p.catch) {
-      p.catch((err) => {
-        console.warn('[music] 播放被拦：', err);
-        if (boxEl === el) { boxEl = null; audioMode = 'off'; markBoxUI(boxTrack, false); }
-      });
-    }
-  } catch (err) {
-    console.warn('[music] 起播失败：', err);
-  }
+  startBox(boxTrack);
 }
 ['pointerdown', 'touchstart', 'click', 'keydown'].forEach((ev) => {
   window.addEventListener(ev, kickMusic, { capture: true, passive: true });
@@ -1443,6 +1421,7 @@ if (ADMIN_MODE) {
 function adoptBgm() {
   const el = window.__bgm;
   if (!el || el.paused) return false;
+  if (boxEl === el) return true;
   boxEl = el;
   audioMode = 'box';
   boxTrack = 2;
