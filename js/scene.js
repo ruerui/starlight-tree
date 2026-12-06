@@ -14,7 +14,7 @@ import {
 import {
   createGossamerVeil, createDiamondPolaris, createFallingDiamonds,
 } from './veil.js';
-import { createStarEffects } from './effects.js?v=365';
+import { createStarEffects } from './effects.js?v=366';
 
 const TREE_COUNT = 36000;
 const SEA_COUNT = 38000;
@@ -113,7 +113,7 @@ export function createStarlightScene(container, onPhotoClick) {
       } catch (err) { console.warn('咪菇形态生成失败：', err); }
     };
     img.onerror = () => console.warn('咪菇立绘加载失败');
-    img.src = 'assets/migu.png?v=365';
+    img.src = 'assets/migu.png?v=366';
   })();
 
   // 6. 樱桃小瑞：同一套线稿采样，换素材和尺寸
@@ -147,7 +147,7 @@ export function createStarlightScene(container, onPhotoClick) {
       } catch (err) { console.warn('樱桃小瑞生成失败：', err); }
     };
     img.onerror = () => console.warn('樱桃小瑞素材加载失败');
-    img.src = 'assets/cherry.webp?v=365';
+    img.src = 'assets/cherry.webp?v=366';
   })();
 
   // 7. 小花蕊：金发的浅发量，靠轮廓线起形，粉花单独点亮
@@ -180,7 +180,7 @@ export function createStarlightScene(container, onPhotoClick) {
       } catch (err) { console.warn('小花蕊生成失败：', err); }
     };
     img.onerror = () => console.warn('小花蕊素材加载失败');
-    img.src = 'assets/huarui.webp?v=365';
+    img.src = 'assets/huarui.webp?v=366';
   })();
 
   // 8. 安豹：灰白毛色，靠中灰大眼 + 轮廓线 + 淡绿鼻尖起形
@@ -217,7 +217,7 @@ export function createStarlightScene(container, onPhotoClick) {
       } catch (err) { console.warn('安豹生成失败：', err); }
     };
     img.onerror = () => console.warn('安豹素材加载失败');
-    img.src = 'assets/anbao.webp?v=365';
+    img.src = 'assets/anbao.webp?v=366';
   })();
 
   // 9. 呆蜹：黑发大块 + 白脸，沿用樱桃那套黑块稀疏 + 眼睛亮圈
@@ -252,7 +252,7 @@ export function createStarlightScene(container, onPhotoClick) {
       } catch (err) { console.warn('呆蜹生成失败：', err); }
     };
     img.onerror = () => console.warn('呆蜹素材加载失败');
-    img.src = 'assets/daier.webp?v=365';
+    img.src = 'assets/daier.webp?v=366';
   })();
 
   // 10. 火腿张：纯黑碗状短发 + 白脸大眼，蓝色小星鼻单独点亮
@@ -288,7 +288,7 @@ export function createStarlightScene(container, onPhotoClick) {
       } catch (err) { console.warn('火腿张生成失败：', err); }
     };
     img.onerror = () => console.warn('火腿张素材加载失败');
-    img.src = 'assets/huotui.webp?v=365';
+    img.src = 'assets/huotui.webp?v=366';
   })();
 
   // 背景从四边泛洪抠掉；剩下的是主体。轮廓+细线→亮粒子，黑块（头发/眼睛）→暗粒子
@@ -675,21 +675,20 @@ export function createStarlightScene(container, onPhotoClick) {
     }
     // 都放在树的前半圈（z 为正＝朝向镜头），避开树裙和银河环最密的区域
     // 随手堆的感觉：左边三只挤成一簇，右边两只，中间再散落两只，大小也不一样
-    // 前后左右四个角各一小堆，任意视角左右都有东西，但每堆的大小、朝向都不一样
+    // 三堆：左边一大簇、右边一小簇、后面一小簇，数量和高低都不一样
     const specs = [
-      [-4.55, 3.55, 1.90, 0.42],
-      [-5.60, 2.50, 1.30, -0.55],
-      [4.60, 3.50, 1.85, -0.42],
-      [5.65, 2.45, 1.26, 0.58],
-      [-4.45, -2.95, 1.70, 0.35],
-      [-3.30, -4.15, 1.14, -0.48],
-      [4.55, -3.05, 1.66, -0.35],
-      [3.35, -4.20, 1.10, 0.46],
+      [-4.55, 3.55, 1.92, 0.42],
+      [-5.40, 2.25, 1.34, -0.55],
+      [-3.85, 1.65, 1.02, 0.62],
+      [4.90, 3.15, 1.74, -0.40],
+      [5.80, 2.00, 1.12, 0.55],
+      [-1.55, -4.05, 1.42, 0.30],
+      [-2.90, -3.25, 1.05, -0.44],
     ];
     const tops = [];
     for (const [x, z, s, r] of specs) tops.push([x, z, s, r, box(x, z, s, r, BOTTOM)]);
     // 左边那簇和右边各压一个小盒
-    for (const k of [0, 2, 4, 7]) {
+    for (const k of [0, 3, 5]) {
       const [x, z, s, r, h] = tops[k];
       box(x + 0.18 * s, z - 0.12 * s, s * 0.58, r + 0.42, BOTTOM + h);
     }
