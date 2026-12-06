@@ -235,49 +235,57 @@ export async function postCloudNote(photoId, nick, text) {
   };
 }
 
+// —— 管理员：只有记住口令的人能删任意人的照片和留言 ——
+const ADMIN_KEY = 'rui_tree_admin_pass';
+
+export function savedAdminPass() {
+  try { return localStorage.getItem(ADMIN_KEY) || ''; } catch { return ''; }
+}
+export function saveAdminPass(pass) {
+  try {
+    if (pass) localStorage.setItem(ADMIN_KEY, pass);
+    else localStorage.removeItem(ADMIN_KEY);
+  } catch {}
+}
+
+async function adminDelete(kind, id) {
+  if (!cloudReady || !id) return 0;
+  let pass = savedAdminPass();
+  if (!pass) {
+    pass = (window.prompt('输入管理员口令（只有管理员能删别人的照片/留言）') || '').trim();
+    if (!pass) return 0;
+  }
+  const res = await fetch(`${BASE}/rest/v1/rpc/adm`, {
+    method: 'POST',
+    headers: hdr({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ p: pass, t: kind, i: String(id) }),
+  });
+  if (res.status === 400) {
+    saveAdminPass('');
+    throw new Error('口令不对，再试一次');
+  }
+  if (!res.ok) throw new Error(`删除失败 ${res.status}`);
+  saveAdminPass(pass);
+  const rows = await res.json().catch(() => 0);
+  const n = Array.isArray(rows) ? Number(rows[0]) : Number(rows);
+  if (!n) throw new Error('没删掉，这张可能已经被移除了');
+  return n;
+}
+
 // 删掉某一条留言（只删这一条，不碰照片）
 export async function deleteCloudNote(noteId) {
   if (!cloudReady || !noteId) return false;
-  const res = await fetch(`${BASE}/rest/v1/tree_notes?id=eq.${encodeURIComponent(noteId)}`, {
-    method: 'DELETE',
-    headers: hdr({ Prefer: 'return=minimal' }),
-  });
-  if (!res.ok) throw new Error(`留言删除失败 ${res.status}`);
+  await adminDelete('note', noteId);
   Object.keys(noteMap).forEach((key) => {
     noteMap[key] = (noteMap[key] || []).filter((n) => n.id !== noteId);
   });
   return true;
 }
 
-// 删掉自己挂的一张照片：先删数据库记录（树上立刻消失），再尽力清掉存储桶里的原文件
+// 删掉一张照片：库里记录 + 存储桶原文件 + 它的留言一起清
 export async function deleteCloudPhoto(photo) {
   if (!cloudReady || !photo || !photo.cloudId) return false;
-  const delRes = await fetch(`${BASE}/rest/v1/tree_photos?id=eq.${encodeURIComponent(photo.cloudId)}`, {
-    method: 'DELETE',
-    headers: hdr({ Prefer: 'return=representation' }),
-  });
-  if (!delRes.ok) throw new Error(`删除失败 ${delRes.status}`);
-  // 真正删掉时会返回被删的那行；返回空数组说明表上没有删除权限，别假装成功
-  const removed = await delRes.json().catch(() => null);
-  if (!Array.isArray(removed) || !removed.length) throw new Error('没有删除权限，照片还在库里');
-
-  if (photo.path) {
-    try {
-      await fetch(`${BASE}/storage/v1/object/${PHOTO_BUCKET}/${photo.path}`, {
-        method: 'DELETE',
-        headers: hdr({ Prefer: 'return=minimal' }),
-      });
-    } catch (err) {
-      console.warn('[cloud] 原文件没删掉，不影响树上显示：', err);
-    }
-  }
-  // 留言一并清掉，免得留下没有照片的孤儿留言
-  try {
-    await fetch(`${BASE}/rest/v1/tree_notes?photo_id=eq.${encodeURIComponent(photo.cloudId)}`, {
-      method: 'DELETE',
-      headers: hdr({ Prefer: 'return=minimal' }),
-    });
-  } catch {}
+  await adminDelete('photo', photo.cloudId);
   photoList = photoList.filter((p) => p.cloudId !== photo.cloudId);
   delete noteMap[String(photo.cloudId)];
   return true;

@@ -601,7 +601,8 @@ function fillPolaroidContent(idx) {
   // 只有自己挂上去的照片才出现"删掉这张"
   const delBtn = $('deletePhotoBtn');
   if (delBtn) {
-    const canDel = item.source === 'cloud' ? isMyCloudPhoto(item) : item.source === 'upload';
+    // 云端照片谁都能点删除，但会要求管理员口令（只有管理员删得动）
+    const canDel = item.source === 'cloud' ? true : item.source === 'upload';
     delBtn.hidden = !canDel;
   }
   // 留言：公共树上大家都能留、都能看；私人树只留自己的
