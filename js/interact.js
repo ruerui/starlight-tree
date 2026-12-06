@@ -1289,6 +1289,11 @@ setTimeout(() => {
     setTimeout(() => { if (boxEl && !boxEl.paused) tip.remove(); }, 400);
   });
   document.body.appendChild(tip);
+  // 只要真的响起来了，就别再杵着这个按钮
+  const killer = setInterval(() => {
+    const playing = (boxEl && !boxEl.paused) || (window.__bgm && !window.__bgm.paused);
+    if (playing) { clearInterval(killer); tip.remove(); }
+  }, 500);
 }, 1800);
 const boxTrackGroupEl = $('boxTrackGroup');
 if (boxTrackGroupEl) {
@@ -1433,4 +1438,23 @@ if (ADMIN_MODE) {
   setTimeout(() => {
     showToast('管理员模式：树上任何一张都能删 ✦');
   }, 2600);
+}
+// 页面开头那段脚本可能已经把曲目②放起来了：把 UI、节拍、提示按钮一起接上
+function adoptBgm() {
+  const el = window.__bgm;
+  if (!el || el.paused) return false;
+  boxEl = el;
+  audioMode = 'box';
+  boxTrack = 2;
+  boxIsAudio = true;
+  clearInterval(boxTimer);
+  boxTimer = setInterval(pulseVisual, 170);
+  markBoxUI(2, true);
+  const tip = document.getElementById('musicHint');
+  if (tip) tip.remove();
+  return true;
+}
+if (!adoptBgm()) {
+  setTimeout(adoptBgm, 600);
+  setTimeout(adoptBgm, 1600);
 }

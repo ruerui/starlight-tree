@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Merry Christmas · 瑞星回忆林</title>
-  <link rel="stylesheet" href="./style.css?v=378" />
+  <link rel="stylesheet" href="./style.css?v=380" />
   <script type="importmap">
     {
       "imports": {
@@ -235,7 +235,34 @@
   </div>
 
   <div class="toast" id="toast"></div>
-  <script type="module" src="./js/interact.js?v=378"></script>
+  <!-- 曲目② 提前备好：页面一被触碰就立刻开播（不等大模块加载完） -->
+  <script>
+  (function () {
+    var off = '';
+    try { off = localStorage.getItem('rui_tree_music_off') || ''; } catch (e) {}
+    var bgm = new Audio('./assets/musicbox2.m4a?v=203');
+    bgm.loop = true;
+    bgm.volume = 0.9;
+    bgm.preload = 'auto';
+    window.__bgm = bgm;
+    function go() {
+      if (window.__bgmOn === '1') return;
+      if (off === '1') return;
+      if (!bgm.paused) { window.__bgmOn = '1'; return; }
+      try { bgm.currentTime = 0; } catch (e) {}
+      var p = bgm.play();
+      if (p && p.then) {
+        p.then(function () { window.__bgmOn = '1'; }).catch(function () {});
+      }
+    }
+    ['pointerdown', 'touchstart', 'click', 'keydown'].forEach(function (ev) {
+      window.addEventListener(ev, go, { capture: true, passive: true });
+    });
+    try { go(); } catch (e) {}
+    window.__bgmKick = go;
+  })();
+  </script>
+  <script type="module" src="./js/interact.js?v=380"></script>
 </body>
 </html>
 
