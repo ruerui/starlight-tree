@@ -14,7 +14,7 @@ import {
 import {
   createGossamerVeil, createDiamondPolaris, createFallingDiamonds,
 } from './veil.js';
-import { createStarEffects } from './effects.js';
+import { createStarEffects } from './effects.js?v=365';
 
 const TREE_COUNT = 36000;
 const SEA_COUNT = 38000;
@@ -113,7 +113,7 @@ export function createStarlightScene(container, onPhotoClick) {
       } catch (err) { console.warn('咪菇形态生成失败：', err); }
     };
     img.onerror = () => console.warn('咪菇立绘加载失败');
-    img.src = 'assets/migu.png?v=353';
+    img.src = 'assets/migu.png?v=365';
   })();
 
   // 6. 樱桃小瑞：同一套线稿采样，换素材和尺寸
@@ -147,7 +147,7 @@ export function createStarlightScene(container, onPhotoClick) {
       } catch (err) { console.warn('樱桃小瑞生成失败：', err); }
     };
     img.onerror = () => console.warn('樱桃小瑞素材加载失败');
-    img.src = 'assets/cherry.webp?v=353';
+    img.src = 'assets/cherry.webp?v=365';
   })();
 
   // 7. 小花蕊：金发的浅发量，靠轮廓线起形，粉花单独点亮
@@ -180,7 +180,7 @@ export function createStarlightScene(container, onPhotoClick) {
       } catch (err) { console.warn('小花蕊生成失败：', err); }
     };
     img.onerror = () => console.warn('小花蕊素材加载失败');
-    img.src = 'assets/huarui.webp?v=353';
+    img.src = 'assets/huarui.webp?v=365';
   })();
 
   // 8. 安豹：灰白毛色，靠中灰大眼 + 轮廓线 + 淡绿鼻尖起形
@@ -217,7 +217,7 @@ export function createStarlightScene(container, onPhotoClick) {
       } catch (err) { console.warn('安豹生成失败：', err); }
     };
     img.onerror = () => console.warn('安豹素材加载失败');
-    img.src = 'assets/anbao.webp?v=353';
+    img.src = 'assets/anbao.webp?v=365';
   })();
 
   // 9. 呆蜹：黑发大块 + 白脸，沿用樱桃那套黑块稀疏 + 眼睛亮圈
@@ -252,7 +252,7 @@ export function createStarlightScene(container, onPhotoClick) {
       } catch (err) { console.warn('呆蜹生成失败：', err); }
     };
     img.onerror = () => console.warn('呆蜹素材加载失败');
-    img.src = 'assets/daier.webp?v=353';
+    img.src = 'assets/daier.webp?v=365';
   })();
 
   // 10. 火腿张：纯黑碗状短发 + 白脸大眼，蓝色小星鼻单独点亮
@@ -288,7 +288,7 @@ export function createStarlightScene(container, onPhotoClick) {
       } catch (err) { console.warn('火腿张生成失败：', err); }
     };
     img.onerror = () => console.warn('火腿张素材加载失败');
-    img.src = 'assets/huotui.webp?v=353';
+    img.src = 'assets/huotui.webp?v=365';
   })();
 
   // 背景从四边泛洪抠掉；剩下的是主体。轮廓+细线→亮粒子，黑块（头发/眼睛）→暗粒子
@@ -597,6 +597,117 @@ export function createStarlightScene(container, onPhotoClick) {
   root.add(new THREE.Points(treeGeo, treeMat));
   window.__scene = scene; window.__root = root;
 
+  // 树底堆放的礼物盒：同样是细碎钻粒子，靠棱线和缎带勾出形体
+  const giftData = (() => {
+    const P = [], C = [], S = [], PH = [], BI = [], HH = [], AC = [];
+    const pal = THEMES.emerald.treeColors;
+    const cBody = new THREE.Color(pal[0]).lerp(new THREE.Color('#ffffff'), 0.46);
+    const cEdge = new THREE.Color('#eafff6');
+    const cRib = new THREE.Color('#ffd98a');
+    const BOTTOM = TREE_BASE_Y + 0.45;
+    function add(x, y, z, col, size, accent) {
+      P.push(x, y, z);
+      C.push(col.r, col.g, col.b);
+      S.push(size);
+      PH.push(Math.random() * Math.PI * 2);
+      BI.push(0.80 + Math.random() * 0.13);
+      HH.push(1.25);              // 礼物不参与落定扫光，避免开场整片闪一下
+      AC.push(accent);
+    }
+    function box(cx, cz, s, rot, baseY) {
+      const hx = s * 0.5, hz = s * 0.5, hy = s * 0.40;
+      const cy = baseY + hy;
+      const cs = Math.cos(rot), sn = Math.sin(rot);
+      const tr = (lx, ly, lz) => [cx + lx * cs - lz * sn, cy + ly, cz + lx * sn + lz * cs];
+      const V = [];
+      for (const sx of [-1, 1]) for (const sy of [-1, 1]) for (const sz of [-1, 1]) V.push([sx * hx, sy * hy, sz * hz]);
+      const E = [[0, 1], [0, 2], [0, 4], [1, 3], [1, 5], [2, 3], [2, 6], [3, 7], [4, 5], [4, 6], [5, 7], [6, 7]];
+      // 12 条棱：粒子密一点，盒子的轮廓才立得住
+      for (const [a, b] of E) {
+        const p0 = V[a], p1 = V[b];
+        for (let i = 0; i <= 26; i++) {
+          const t = i / 26;
+          const w = tr(p0[0] + (p1[0] - p0[0]) * t, p0[1] + (p1[1] - p0[1]) * t, p0[2] + (p1[2] - p0[2]) * t);
+          add(w[0], w[1], w[2], cEdge, 4.2 + Math.random() * 1.9, 0.9);
+        }
+      }
+      // 缎带：顶面十字 + 四个侧面竖带
+      const ribW = s * 0.09;
+      for (let i = 0; i <= 14; i++) {
+        const t = -1 + i / 7;
+        for (const off of [-ribW, ribW]) {
+          let w = tr(t * hx, hy, off); add(w[0], w[1], w[2], cRib, 5.0 + Math.random() * 1.5, 0.95);
+          w = tr(off, hy, t * hz); add(w[0], w[1], w[2], cRib, 5.0 + Math.random() * 1.5, 0.95);
+        }
+      }
+      for (const sz of [-1, 1]) {
+        for (let i = 0; i <= 10; i++) {
+          const t = -1 + i / 5;
+          for (const off of [-ribW, ribW]) {
+            const w = tr(off, t * hy, sz * hz);
+            add(w[0], w[1], w[2], cRib, 4.6 + Math.random() * 1.4, 0.95);
+          }
+        }
+      }
+      for (const sx of [-1, 1]) {
+        for (let i = 0; i <= 10; i++) {
+          const t = -1 + i / 5;
+          for (const off of [-ribW, ribW]) {
+            const w = tr(sx * hx, t * hy, off);
+            add(w[0], w[1], w[2], cRib, 4.6 + Math.random() * 1.4, 0.95);
+          }
+        }
+      }
+      // 面上稀疏碎钻，让盒子有体积感
+      for (let i = 0; i < 150; i++) {
+        const side = Math.floor(Math.random() * 6);
+        let l;
+        if (side === 0) l = [(Math.random() * 2 - 1) * hx, hy, (Math.random() * 2 - 1) * hz];
+        else if (side === 1) l = [(Math.random() * 2 - 1) * hx, -hy, (Math.random() * 2 - 1) * hz];
+        else if (side === 2) l = [hx, (Math.random() * 2 - 1) * hy, (Math.random() * 2 - 1) * hz];
+        else if (side === 3) l = [-hx, (Math.random() * 2 - 1) * hy, (Math.random() * 2 - 1) * hz];
+        else if (side === 4) l = [(Math.random() * 2 - 1) * hx, (Math.random() * 2 - 1) * hy, hz];
+        else l = [(Math.random() * 2 - 1) * hx, (Math.random() * 2 - 1) * hy, -hz];
+        const w = tr(l[0], l[1], l[2]);
+        add(w[0], w[1], w[2], cBody, 2.2 + Math.random() * 1.3, 0.24);
+      }
+      return hy * 2;
+    }
+    // 都放在树的前半圈（z 为正＝朝向镜头），避开树裙和银河环最密的区域
+    // 随手堆的感觉：左边三只挤成一簇，右边两只，中间再散落两只，大小也不一样
+    // 前后左右四个角各一小堆，任意视角左右都有东西，但每堆的大小、朝向都不一样
+    const specs = [
+      [-4.55, 3.55, 1.90, 0.42],
+      [-5.60, 2.50, 1.30, -0.55],
+      [4.60, 3.50, 1.85, -0.42],
+      [5.65, 2.45, 1.26, 0.58],
+      [-4.45, -2.95, 1.70, 0.35],
+      [-3.30, -4.15, 1.14, -0.48],
+      [4.55, -3.05, 1.66, -0.35],
+      [3.35, -4.20, 1.10, 0.46],
+    ];
+    const tops = [];
+    for (const [x, z, s, r] of specs) tops.push([x, z, s, r, box(x, z, s, r, BOTTOM)]);
+    // 左边那簇和右边各压一个小盒
+    for (const k of [0, 2, 4, 7]) {
+      const [x, z, s, r, h] = tops[k];
+      box(x + 0.18 * s, z - 0.12 * s, s * 0.58, r + 0.42, BOTTOM + h);
+    }
+    return { P: new Float32Array(P), C: new Float32Array(C), S: new Float32Array(S), PH: new Float32Array(PH), BI: new Float32Array(BI), HH: new Float32Array(HH), AC: new Float32Array(AC), n: S.length };
+  })();
+
+  const giftGeo = new THREE.BufferGeometry();
+  giftGeo.setAttribute('position', new THREE.BufferAttribute(giftData.P, 3));
+  giftGeo.setAttribute('color', new THREE.BufferAttribute(giftData.C, 3));
+  giftGeo.setAttribute('aSize', new THREE.BufferAttribute(giftData.S, 1));
+  giftGeo.setAttribute('aPhase', new THREE.BufferAttribute(giftData.PH, 1));
+  giftGeo.setAttribute('aBirth', new THREE.BufferAttribute(giftData.BI, 1));
+  giftGeo.setAttribute('aHeight', new THREE.BufferAttribute(giftData.HH, 1));
+  giftGeo.setAttribute('aAccent', new THREE.BufferAttribute(giftData.AC, 1));
+  const giftPoints = new THREE.Points(giftGeo, treeMat);
+  giftPoints.frustumCulled = false;
+  root.add(giftPoints);   // 跟着树一起转
+
   // 3. 两条极纤细流光银丝
   const ribbonMat1 = new THREE.LineBasicMaterial({ color: 0xe6f5ff, transparent: true, opacity: 0.3 });
   const ribbonMat2 = new THREE.LineBasicMaterial({ color: 0xb7e4ff, transparent: true, opacity: 0.16 });
@@ -792,6 +903,17 @@ export function createStarlightScene(container, onPhotoClick) {
     }
     colAttr.needsUpdate = true;
 
+    const gcol = giftGeo.attributes.color;
+    const gRib = new THREE.Color('#ffe9b8');
+    const gBody = new THREE.Color(th.treeColors[0]).lerp(new THREE.Color('#ffffff'), 0.08);
+    const gEdge = new THREE.Color(th.treeColors[1 % th.treeColors.length]).lerp(new THREE.Color('#ffffff'), 0.45);
+    for (let i = 0; i < giftData.n; i++) {
+      const a = giftData.AC[i];
+      tc.copy(a > 0.5 ? gRib : (a > 0.1 ? gEdge : gBody));
+      gcol.setXYZ(i, tc.r, tc.g, tc.b);
+    }
+    gcol.needsUpdate = true;
+
     const cDeep = new THREE.Color(th.seaDeep), cMid = new THREE.Color(th.seaMid), cCrest = new THREE.Color(th.seaCrest);
     const seaCol = seaGeo.attributes.color;
     for (let i = 0; i < SEA_COUNT; i++) {
@@ -807,6 +929,7 @@ export function createStarlightScene(container, onPhotoClick) {
     window.__dbgSetShape = (window.__dbgSetShape || []); window.__dbgSetShape.push(key + ':' + (shapes[key] ? 'has' : 'none'));
     if (!shapes[key]) return;
     activeShape = key;
+    giftPoints.visible = key === 'tree';
     targetPos = shapes[key];
     // 咪菇/樱桃是逐点线稿，慢慢过渡会先变成两片竖条，直接瞬移到位更稳
     if ((key === 'migu' || key === 'cherry' || key === 'huarui' || key === 'anbao' || key === 'daier' || key === 'huotui') && shapes[key]) {
@@ -958,6 +1081,7 @@ export function createStarlightScene(container, onPhotoClick) {
       if (!introLandedBurst && activeShape === 'tree') {
         introLandedBurst = true;
         effects.emitSparkBurst(0, TREE_BASE_Y + TREE_HEIGHT + 0.62, 0, 95, 1.65, 0.3);
+        effects.fireRingBurst(0, TREE_BASE_Y + TREE_HEIGHT + 0.62, 0);
       }
       const leadFade = Math.max(0, 1 - after / 0.65);
       effects.updateLeadStar(1.0, leadFade > 0.01, leadFade, false);
@@ -994,7 +1118,8 @@ export function createStarlightScene(container, onPhotoClick) {
     prevTargetRotY = ctrl.targetRotY;
     spinSpeed += ((dTarget / Math.max(dt, 0.001)) - spinSpeed) * Math.min(1, dt * 12);
     // 转得越快，脚下银河被离心力甩开越彻底；松手后随惯性慢慢收拢
-    const spreadGoal = Math.min(0.98, spinSpeed * 0.095);
+    // 慢转不散：加死区，只有真正甩起来才把星尘吹开
+    const spreadGoal = Math.min(0.98, Math.max(0, spinSpeed - 2.8) * 0.17);
     seaSpread += (spreadGoal - seaSpread) * Math.min(1, dt * (spreadGoal > seaSpread ? 7 : 1.15));
     seaMat.uniforms.uSpread.value = seaSpread;
     treeMat.uniforms.uSpread.value = seaSpread;

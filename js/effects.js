@@ -140,6 +140,107 @@ export function createStarEffects(root, scene, starTex) {
 
   const leadPool = createSparkPool(root, 900, dpr);
 
+  // 领航星螺旋升到最高处：一圈一圈粒子从树顶向外散开
+  let ringBurst = null;
+  function fireRingBurst(x, y, z) {
+    if (ringBurst) {
+      scene.remove(ringBurst.pts);
+      ringBurst.geo.dispose();
+      ringBurst.mat.dispose();
+      ringBurst = null;
+    }
+    const RINGS = 3, PER = 150, n = RINGS * PER;
+    const aAng = new Float32Array(n);
+    const aRing = new Float32Array(n);
+    const aRnd = new Float32Array(n);
+    const pos = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) {
+      const r = Math.floor(i / PER), k = i % PER;
+      aAng[i] = (k / PER) * Math.PI * 2 + r * 0.16 + (Math.random() - 0.5) * 0.05;
+      aRing[i] = r;
+      aRnd[i] = Math.random();
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('aAng', new THREE.BufferAttribute(aAng, 1));
+    geo.setAttribute('aRing', new THREE.BufferAttribute(aRing, 1));
+    geo.setAttribute('aRnd', new THREE.BufferAttribute(aRnd, 1));
+
+    const palette = THEMES[activeThemeKey].treeColors;
+    const cA = new THREE.Color(palette[0]).lerp(new THREE.Color('#ffffff'), 0.55);
+    const cB = new THREE.Color(palette[1 % palette.length]).lerp(new THREE.Color('#ffffff'), 0.75);
+
+    const mat = new THREE.ShaderMaterial({
+      uniforms: {
+        uT: { value: 0 },
+        uPixelRatio: { value: Math.min(window.devicePixelRatio || 1, 2) },
+        uColorA: { value: cA },
+        uColorB: { value: cB },
+      },
+      vertexShader: `
+        attribute float aAng;
+        attribute float aRing;
+        attribute float aRnd;
+        uniform float uT;
+        uniform float uPixelRatio;
+        uniform vec3 uColorA;
+        uniform vec3 uColorB;
+        varying float vAlpha;
+        varying vec3 vColor;
+        void main() {
+          float t0 = uT - aRing * 0.09;
+          float t = clamp(t0 / 0.78, 0.0, 1.0);
+          float e = 1.0 - pow(1.0 - t, 1.7);
+          float rad = 0.55 + e * (13.4 + aRnd * 1.5);
+          vec3 p = vec3(
+            cos(aAng) * rad,
+            (aRnd - 0.5) * 0.3 + e * 0.55,
+            sin(aAng) * rad
+          );
+          float alive = step(0.0, t0) * step(t, 0.999);
+          vAlpha = alive * pow(1.0 - t, 1.5) * (0.5 + 0.5 * aRnd);
+          vColor = mix(uColorA, uColorB, aRnd);
+          vec4 mv = modelViewMatrix * vec4(p, 1.0);
+          float sz = (2.4 + aRnd * 3.6) * (1.0 - 0.5 * t) * uPixelRatio;
+          gl_PointSize = clamp(sz * (26.0 / max(1.0, -mv.z)), 1.0, 9.5);
+          gl_Position = projectionMatrix * mv;
+        }
+      `,
+      fragmentShader: `
+        varying float vAlpha;
+        varying vec3 vColor;
+        void main() {
+          vec2 c = gl_PointCoord - 0.5;
+          float d = length(c);
+          if (d > 0.5) discard;
+          float a = pow(1.0 - d * 2.0, 2.2);
+          gl_FragColor = vec4(vColor, a * vAlpha);
+        }
+      `,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+
+    const pts = new THREE.Points(geo, mat);
+    pts.position.set(x, y, z);
+    pts.frustumCulled = false;
+    scene.add(pts);
+    ringBurst = { pts, geo, mat, t: 0 };
+  }
+
+  function updateRingBurst(dt) {
+    if (!ringBurst) return;
+    ringBurst.t += dt / 1.05;
+    ringBurst.mat.uniforms.uT.value = ringBurst.t;
+    if (ringBurst.t > 1.06) {
+      scene.remove(ringBurst.pts);
+      ringBurst.geo.dispose();
+      ringBurst.mat.dispose();
+      ringBurst = null;
+    }
+  }
+
   function emitSparkBurst(x, y, z, count, speedMul = 1.0, upward = 0.0) {
     const palette = THEMES[activeThemeKey].treeColors;
     for (let k = 0; k < count; k++) {
@@ -382,6 +483,7 @@ export function createStarEffects(root, scene, starTex) {
   }
 
   function updateTransients(dt, elapsed) {
+    updateRingBurst(dt);
     leadPool.step(dt, elapsed, 1.45, 0.975);
     rainPool.step(dt, elapsed, 0.55, 0.968);
     fwPool.step(dt, elapsed, 2.45, 0.962);
@@ -517,7 +619,7 @@ export function createStarEffects(root, scene, starTex) {
   }
 
   return {
-    resetTrail, updateLeadStar, emitSparkBurst,
+    resetTrail, updateLeadStar, emitSparkBurst, fireRingBurst,
     triggerDiamondRain, triggerAuroraRise, spawnFirework, launchWishStar,
     launchRocket, triggerTextFirework,
     updateTransients, setEffectTheme,
