@@ -3,7 +3,7 @@
 
 import {
   cloudReady, cloudLoaded, cloudNoteRows, appendCloudNote, postCloudNote, deleteCloudNote,
-} from './cloud.js';
+} from './cloud.js?v=369';
 
 const KEY = 'xinzuan_social_v1';
 
@@ -152,7 +152,7 @@ export function lastNick() {
 export async function deleteNote(photoId, note) {
   if (!note) return false;
   if (cloudReady && note.id) {
-    try { await deleteCloudNote(note.id); }
+    try { await deleteCloudNote(note.id, !!note.mine); }
     catch (err) { console.warn('[social] 云端留言没删掉：', err); }
   }
   const s = readState();

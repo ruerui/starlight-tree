@@ -105,7 +105,7 @@ export async function refreshCloud() {
   try {
     const [pRes, nRes] = await Promise.all([
       fetchPhotoRows(),
-      fetch(`${BASE}/rest/v1/tree_notes?select=id,photo_id,nick,body,created_at&order=created_at.asc&limit=1500`, { headers: hdr() }),
+      fetch(`${BASE}/rest/v1/tree_notes?select=id,photo_id,nick,body,owner,created_at&order=created_at.asc&limit=1500`, { headers: hdr() }),
     ]);
     if (!pRes.ok) throw new Error(`photos ${pRes.status}`);
     const rows = await pRes.json();
@@ -119,9 +119,11 @@ export async function refreshCloud() {
         const key = String(r.photo_id);
         (next[key] = next[key] || []).push({
           id: String(r.id || ''),
+          owner: String(r.owner || ''),
           nick: String(r.nick || '').trim() || '匿名星旅人',
           text: String(r.body),
           at: Date.parse(r.created_at) || 0,
+          mine: String(r.owner || '') === MY_OWNER,
         });
       });
     }
@@ -222,7 +224,7 @@ export async function postCloudNote(photoId, nick, text) {
   const res = await fetch(`${BASE}/rest/v1/tree_notes`, {
     method: 'POST',
     headers: hdr({ 'Content-Type': 'application/json', Prefer: 'return=representation' }),
-    body: JSON.stringify({ photo_id: String(photoId), nick: name, body }),
+    body: JSON.stringify({ photo_id: String(photoId), nick: name, body, owner: MY_OWNER }),
   });
   if (!res.ok) throw new Error(`留言写入失败 ${res.status}`);
   const rows = await res.json();
@@ -235,7 +237,14 @@ export async function postCloudNote(photoId, nick, text) {
   };
 }
 
-// —— 管理员：只有记住口令的人能删任意人的照片和留言 ——
+// —— 管理员模式：只有带 ?admin 的链接才显示"谁都能删"，平时只能删自己挂的 ——
+export const ADMIN_MODE = (() => {
+  try {
+    const q = new URLSearchParams(location.search);
+    return q.has('admin') || q.has('管理');
+  } catch { return false; }
+})();
+
 const ADMIN_KEY = 'rui_tree_admin_pass';
 
 export function savedAdminPass() {
@@ -246,6 +255,19 @@ export function saveAdminPass(pass) {
     if (pass) localStorage.setItem(ADMIN_KEY, pass);
     else localStorage.removeItem(ADMIN_KEY);
   } catch {}
+}
+
+// 删自己挂的：库里的 owner 跟本机身份对上才删得动
+async function ownDelete(kind, id) {
+  if (!cloudReady || !id) return 0;
+  const res = await fetch(`${BASE}/rest/v1/rpc/own_del`, {
+    method: 'POST',
+    headers: hdr({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ p: MY_OWNER, t: kind, i: String(id) }),
+  });
+  if (!res.ok) return 0;
+  const rows = await res.json().catch(() => 0);
+  return Array.isArray(rows) ? Number(rows[0]) || 0 : Number(rows) || 0;
 }
 
 async function adminDelete(kind, id) {
@@ -272,20 +294,24 @@ async function adminDelete(kind, id) {
   return n;
 }
 
-// 删掉某一条留言（只删这一条，不碰照片）
-export async function deleteCloudNote(noteId) {
+// 删掉某一条留言：自己的直接删，别人的只有管理员模式删得动
+export async function deleteCloudNote(noteId, isMine) {
   if (!cloudReady || !noteId) return false;
-  await adminDelete('note', noteId);
+  let done = isMine ? await ownDelete('note', noteId) : 0;
+  if (!done && ADMIN_MODE) done = await adminDelete('note', noteId);
+  if (!done) throw new Error('只能删自己的留言');
   Object.keys(noteMap).forEach((key) => {
     noteMap[key] = (noteMap[key] || []).filter((n) => n.id !== noteId);
   });
   return true;
 }
 
-// 删掉一张照片：库里记录 + 存储桶原文件 + 它的留言一起清
+// 删掉一张照片：自己的直接删，别人的只有管理员模式删得动（会问口令）
 export async function deleteCloudPhoto(photo) {
   if (!cloudReady || !photo || !photo.cloudId) return false;
-  await adminDelete('photo', photo.cloudId);
+  let done = isMyCloudPhoto(photo) ? await ownDelete('photo', photo.cloudId) : 0;
+  if (!done && ADMIN_MODE) done = await adminDelete('photo', photo.cloudId);
+  if (!done) throw new Error('只能删自己挂的照片');
   photoList = photoList.filter((p) => p.cloudId !== photo.cloudId);
   delete noteMap[String(photo.cloudId)];
   return true;

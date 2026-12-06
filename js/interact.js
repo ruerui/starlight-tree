@@ -5,8 +5,8 @@ import { loadPhotoNotes, savePhotoNote, loadWishes, saveWish } from './config.js
 import { loadAllPhotos, saveUploadedFiles, clearUploadedPhotos, deleteUploadedPhoto } from './photoStore.js';
 import {
   cloudReady, refreshCloud, uploadCloudPhotos, deleteCloudPhoto, isMyCloudPhoto,
-  loadPrivatePhotos, uploadPrivatePhotos, deletePrivatePhoto,
-} from './cloud.js';
+  loadPrivatePhotos, uploadPrivatePhotos, deletePrivatePhoto, ADMIN_MODE,
+} from './cloud.js?v=369';
 import {
   authReady, currentUser, userEmail, displayName, nextAccount, signIn, signUp, signOut, refreshSession, accountTaken, claimNickname,
 } from './auth.js';
@@ -602,7 +602,7 @@ function fillPolaroidContent(idx) {
   const delBtn = $('deletePhotoBtn');
   if (delBtn) {
     // 云端照片谁都能点删除，但会要求管理员口令（只有管理员删得动）
-    const canDel = item.source === 'cloud' ? true : item.source === 'upload';
+    const canDel = item.source === 'cloud' ? (isMyCloudPhoto(item) || ADMIN_MODE) : item.source === 'upload';
     delBtn.hidden = !canDel;
   }
   // 留言：公共树上大家都能留、都能看；私人树只留自己的
@@ -738,7 +738,7 @@ $('deletePhotoBtn').addEventListener('click', async (e) => {
     showToast('这张回忆已经取下来了 ✦');
   } catch (err) {
     console.warn('[delete] 没删掉：', err);
-    showToast('没删掉，可能是网络问题，等一下再试');
+    showToast(err && err.message ? err.message : '没删掉，可能是网络问题，等一下再试');
   } finally {
     btn.dataset.busy = '0';
   }
@@ -1363,3 +1363,11 @@ createGestureController({
     onDiamondRain: triggerRain,
   },
 });
+
+// —— 管理员模式：带 ?admin 打开时，树上每一张照片都能删（要口令） ——
+if (ADMIN_MODE) {
+  document.body.classList.add('admin-mode');
+  setTimeout(() => {
+    showToast('管理员模式：树上任何一张都能删 ✦');
+  }, 2600);
+}
