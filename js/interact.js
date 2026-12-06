@@ -1152,6 +1152,13 @@ function playBoxNote() {
   simEnergy.mid = 0.88; simEnergy.treble = 0.95;
 }
 
+// 音频直出时的模拟节拍：让树的呼吸跟着歌走
+function pulseVisual() {
+  if (audioMode !== 'box') return;
+  simEnergy.bass = 0.45 + Math.random() * 0.4;
+  simEnergy.mid = 0.55 + Math.random() * 0.35;
+  simEnergy.treble = 0.6 + Math.random() * 0.35;
+}
 // 八音盒曲目：① 星钻圣诞树（原曲改编） ② 新上传曲目
 let boxTrack = 2;   // 打开默认放曲目 ②
 const boxCache = {};
@@ -1167,12 +1174,12 @@ function ensureAnalyser() {
 
 function getBoxAudio(track) {
   if (boxCache[track]) return boxCache[track];
-  const el = new Audio(`./assets/${track === 2 ? 'musicbox2' : 'musicbox'}.m4a?v=202`);
+  const el = new Audio(`./assets/${track === 2 ? 'musicbox2' : 'musicbox'}.m4a?v=203`);
   el.loop = true;
+  el.volume = 0.9;
   el.preload = 'auto';
-  const src = audioCtx.createMediaElementSource(el);
-  src.connect(analyser);
-  boxCache[track] = { el, src };
+  // 直出扬声器：不经 WebAudio，手机的静音键/静音模式也不会把它掐掉
+  boxCache[track] = { el };
   return boxCache[track];
 }
 
@@ -1190,21 +1197,26 @@ async function startBox(track) {
   ensureAnalyser();
   try {
     const { el } = getBoxAudio(track);
+    window.__dbg.push('el ' + (el ? 'ok' : 'null'));
     el.currentTime = 0;
     await el.play();
     boxEl = el;
     boxIsAudio = true;
     boxTrack = track;
     audioMode = 'box';
+    window.__boxEl = el;
+    clearInterval(boxTimer);
+    boxTimer = setInterval(pulseVisual, 170);   // 音频直出后，视觉用模拟节拍
     markBoxUI(track, true);
     
-  } catch {
+  } catch (err) {
+    console.warn('[music] 音频元素播放失败，先用合成音顶着：', err);
     audioMode = 'box';
     boxIsAudio = false;
     playBoxNote();
     boxTimer = setInterval(playBoxNote, 250);
     markBoxUI(track, true);
-    
+
   }
 }
 
@@ -1229,19 +1241,55 @@ $('musicBtn').addEventListener('click', async () => {
   }
 });
 
-// 打开页面后第一次点/摸屏幕就自动放默认曲目 ②（浏览器不允许无交互就出声）
-let autoMusicTried = false;
-function autoStartMusic() {
-  if (autoMusicTried) return;
-  autoMusicTried = true;
-  if (audioMode === 'box' || audioMode === 'file') return;
+// 打开页面默认放曲目 ②：进来先试一次；被浏览器拦住后，每次点/摸屏幕都在手势里同步开播
+function kickMusic() {
+  if (audioMode === 'file') return;
+  if (audioMode === 'box' && boxEl && !boxEl.paused) return;
   let off = '';
   try { off = localStorage.getItem('rui_tree_music_off') || ''; } catch {}
   if (off === '1') return;
-  ensureAudioCtx().then(() => startBox(boxTrack)).catch(() => {});
+  try {
+    if (audioEl) audioEl.pause();
+    if (liveStream) { liveStream.getTracks().forEach((t) => t.stop()); liveStream = null; }
+    const { el } = getBoxAudio(boxTrack);   // 同步拿到已预加载的元素
+    el.currentTime = 0;
+    const p = el.play();                    // 必须在手势里同步调用，手机才肯放
+    boxEl = el;
+    audioMode = 'box';
+    clearInterval(boxTimer);
+    boxTimer = setInterval(pulseVisual, 170);
+    markBoxUI(boxTrack, true);
+    if (p && p.catch) {
+      p.catch((err) => {
+        console.warn('[music] 播放被拦：', err);
+        if (boxEl === el) { boxEl = null; audioMode = 'off'; markBoxUI(boxTrack, false); }
+      });
+    }
+  } catch (err) {
+    console.warn('[music] 起播失败：', err);
+  }
 }
-window.addEventListener('pointerdown', autoStartMusic, { once: true });
-window.addEventListener('touchstart', autoStartMusic, { once: true, passive: true });
+['pointerdown', 'touchstart', 'click', 'keydown'].forEach((ev) => {
+  window.addEventListener(ev, kickMusic, { capture: true, passive: true });
+});
+document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(kickMusic, 60); });
+setTimeout(kickMusic, 400);
+// 还没响就在屏幕下方给一个明显的「点这里播放音乐」按钮
+setTimeout(() => {
+  if (boxEl && !boxEl.paused) return;
+  try { if (localStorage.getItem('rui_tree_music_off') === '1') return; } catch {}
+  if (document.getElementById('musicHint')) return;
+  const tip = document.createElement('button');
+  tip.id = 'musicHint';
+  tip.textContent = '♪ 点这里播放音乐';
+  tip.style.cssText = 'position:fixed;left:50%;bottom:110px;transform:translateX(-50%);z-index:9999;padding:11px 20px;border-radius:999px;border:1px solid rgba(150,255,215,.55);background:rgba(6,32,26,.85);color:#dcfff1;font-size:15px;letter-spacing:1px;box-shadow:0 6px 22px rgba(0,0,0,.35);backdrop-filter:blur(6px)';
+  tip.addEventListener('click', (e) => {
+    e.stopPropagation();
+    kickMusic();
+    setTimeout(() => { if (boxEl && !boxEl.paused) tip.remove(); }, 400);
+  });
+  document.body.appendChild(tip);
+}, 1800);
 const boxTrackGroupEl = $('boxTrackGroup');
 if (boxTrackGroupEl) {
   boxTrackGroupEl.addEventListener('click', (e) => {
