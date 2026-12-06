@@ -254,9 +254,12 @@ export async function deleteCloudPhoto(photo) {
   if (!cloudReady || !photo || !photo.cloudId) return false;
   const delRes = await fetch(`${BASE}/rest/v1/tree_photos?id=eq.${encodeURIComponent(photo.cloudId)}`, {
     method: 'DELETE',
-    headers: hdr({ Prefer: 'return=minimal' }),
+    headers: hdr({ Prefer: 'return=representation' }),
   });
   if (!delRes.ok) throw new Error(`删除失败 ${delRes.status}`);
+  // 真正删掉时会返回被删的那行；返回空数组说明表上没有删除权限，别假装成功
+  const removed = await delRes.json().catch(() => null);
+  if (!Array.isArray(removed) || !removed.length) throw new Error('没有删除权限，照片还在库里');
 
   if (photo.path) {
     try {
