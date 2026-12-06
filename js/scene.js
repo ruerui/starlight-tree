@@ -113,7 +113,7 @@ export function createStarlightScene(container, onPhotoClick) {
       } catch (err) { console.warn('咪菇形态生成失败：', err); }
     };
     img.onerror = () => console.warn('咪菇立绘加载失败');
-    img.src = 'assets/migu.png?v=343';
+    img.src = 'assets/migu.png?v=352';
   })();
 
   // 6. 樱桃小瑞：同一套线稿采样，换素材和尺寸
@@ -147,7 +147,7 @@ export function createStarlightScene(container, onPhotoClick) {
       } catch (err) { console.warn('樱桃小瑞生成失败：', err); }
     };
     img.onerror = () => console.warn('樱桃小瑞素材加载失败');
-    img.src = 'assets/cherry.webp?v=343';
+    img.src = 'assets/cherry.webp?v=352';
   })();
 
   // 7. 小花蕊：金发的浅发量，靠轮廓线起形，粉花单独点亮
@@ -180,7 +180,7 @@ export function createStarlightScene(container, onPhotoClick) {
       } catch (err) { console.warn('小花蕊生成失败：', err); }
     };
     img.onerror = () => console.warn('小花蕊素材加载失败');
-    img.src = 'assets/huarui.webp?v=343';
+    img.src = 'assets/huarui.webp?v=352';
   })();
 
   // 8. 安豹：灰白毛色，靠中灰大眼 + 轮廓线 + 淡绿鼻尖起形
@@ -217,7 +217,7 @@ export function createStarlightScene(container, onPhotoClick) {
       } catch (err) { console.warn('安豹生成失败：', err); }
     };
     img.onerror = () => console.warn('安豹素材加载失败');
-    img.src = 'assets/anbao.webp?v=343';
+    img.src = 'assets/anbao.webp?v=352';
   })();
 
   // 9. 呆蜹：黑发大块 + 白脸，沿用樱桃那套黑块稀疏 + 眼睛亮圈
@@ -252,7 +252,7 @@ export function createStarlightScene(container, onPhotoClick) {
       } catch (err) { console.warn('呆蜹生成失败：', err); }
     };
     img.onerror = () => console.warn('呆蜹素材加载失败');
-    img.src = 'assets/daier.webp?v=343';
+    img.src = 'assets/daier.webp?v=352';
   })();
 
   // 10. 火腿张：纯黑碗状短发 + 白脸大眼，蓝色小星鼻单独点亮
@@ -288,7 +288,7 @@ export function createStarlightScene(container, onPhotoClick) {
       } catch (err) { console.warn('火腿张生成失败：', err); }
     };
     img.onerror = () => console.warn('火腿张素材加载失败');
-    img.src = 'assets/huotui.webp?v=343';
+    img.src = 'assets/huotui.webp?v=352';
   })();
 
   // 背景从四边泛洪抠掉；剩下的是主体。轮廓+细线→亮粒子，黑块（头发/眼睛）→暗粒子

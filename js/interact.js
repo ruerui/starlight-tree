@@ -8,7 +8,7 @@ import {
   loadPrivatePhotos, uploadPrivatePhotos, deletePrivatePhoto,
 } from './cloud.js';
 import {
-  authReady, currentUser, userEmail, displayName, nextAccount, signIn, signUp, signOut, refreshSession,
+  authReady, currentUser, userEmail, displayName, nextAccount, signIn, signUp, signOut, refreshSession, accountTaken, claimNickname,
 } from './auth.js';
 import {
   getMode, setMode, getTreeProfile, setTreeName, setHideName, getTreeLabel,
@@ -170,53 +170,60 @@ $('loginBtn')?.addEventListener('click', async () => {
 
 $('signupBtn')?.addEventListener('click', async () => {
   const btn = $('signupBtn');
-  let { email, password } = authInputs();
+  const { email, password } = authInputs();
 
-  // 第一步：还没有账号 → 自动分配一个未注册的号码，等用户设密码
+  // 账号框空着：自动分配一个号填进去，等用户设密码；不满意可以直接删掉自己填
   if (!email) {
     btn.disabled = true;
     try {
       const acc = await nextAccount();
       if ($('authEmail')) $('authEmail').value = acc;
       setPending(acc);
-      showToast(`账号已生成：${acc}，设置密码后再点一次注册`);
-    } catch (err) { showToast(String(err.message || '分配账号失败，稍后再试')); }
-    finally { btn.disabled = false; }
+      showToast(`账号已生成：${acc}，设好密码再点一次注册`);
+    } catch (err) {
+      showToast(String(err.message || '分配账号失败，稍后再试'));
+    } finally {
+      btn.disabled = false;
+    }
     return;
   }
 
-  // 第二步：密码合规就注册（自动登录）
-  if (!PWD_RE.test(password)) { showToast('密码要 8 个数字 + 2 个小写字母，共 10 位'); return; }
+  // 手填/保留下来的账号：先看格式，再看密码
   const bad = checkAccount(email);
   if (bad) { showToast(bad); return; }
+  if (!PWD_RE.test(password)) { showToast('密码要 8 个数字 + 2 个小写字母，共 10 位'); return; }
 
   btn.disabled = true;
   try {
-    let acc = email;
-    for (let i = 0; i < 3; i++) {
-      try {
-        const r = await signUp(acc, password);
-        if (r.needsConfirm) { refreshAccountUI(); showToast('注册成功，去邮箱点确认后再登录'); }
-        else {
-          setPending('');
-          await afterAuth();
-          showToast(`注册成功，你的账号是 ${displayName()}，记好了 ✦`);
-        }
-        return;
-      } catch (err) {
-        const msg = String(err.message || '注册失败');
-        // 号码已被占用：换下一个未注册的号再试
-        if (/already|exists|registered/i.test(msg) && i < 2) {
-          acc = await nextAccount();
-          if ($('authEmail')) $('authEmail').value = acc;
-          setPending(acc);
-          continue;
-        }
-        showToast(msg);
-        return;
-      }
+    // 先问清楚这个号有没有主：Supabase 对已存在的号会直接放行并顶掉密码，必须自己拦
+    if (await accountTaken(email)) {
+      if ($('authEmail')) $('authEmail').value = '';
+      setPending('');
+      showToast('该账号已被使用，换一个，或再点一次注册生成新号');
+      return;
     }
-  } finally { btn.disabled = false; }
+    const r = await signUp(email, password);
+    if (r.needsConfirm) {
+      refreshAccountUI();
+      showToast('注册成功，去邮箱点确认后再登录');
+    } else {
+      setPending('');
+      await afterAuth();
+      showToast(`注册成功，你的账号是 ${displayName()}，记好了 ✦`);
+    }
+  } catch (err) {
+    const msg = String(err.message || '注册失败');
+    if (/already|exists|registered/i.test(msg)) {
+      // 这个号已经有人注册：说清楚，并腾空输入框，方便直接再点一次生成新号
+      if ($('authEmail')) $('authEmail').value = '';
+      setPending('');
+      showToast('该账号已被使用，换一个，或再点一次注册生成新号');
+    } else {
+      showToast(msg);
+    }
+  } finally {
+    btn.disabled = false;
+  }
 });
 
 $('logoutBtn')?.addEventListener('click', async () => {
@@ -252,11 +259,16 @@ function refreshTreeLabel() {
 $('modeGroup').addEventListener('click', async (e) => {
   const btn = e.target.closest('[data-mode]');
   if (!btn) return;
+  // 没登录就待在公共树：自己的树要登录才挂得上照片，公共树的留言谁都能看
+  if (btn.dataset.mode === 'private' && !currentUser()) {
+    setMode('public');
+    refreshTreeLabel();
+    await syncPhotos(true);
+    showToast('登录后才能建自己的树哦，公共树上大家的留言谁都能看 ✦');
+    return;
+  }
   setMode(btn.dataset.mode);
   refreshTreeLabel();
-  if (btn.dataset.mode === 'private' && !currentUser()) {
-    showToast('私密树现在只在本机；登录后换设备也能看到 ✦');
-  }
   await syncPhotos(true);
 });
 
@@ -272,9 +284,17 @@ $('treeNameInput').addEventListener('keydown', (e) => {
 });
 
 // —— 我的昵称：挂照片、留言都署这个名字 ——
-$('nickSaveBtn').addEventListener('click', () => {
+$('nickSaveBtn').addEventListener('click', async () => {
   const v = $('nickInput').value.trim();
   if (!v) { showToast('先写一个昵称再保存 ✦'); return; }
+  // 昵称不重复：先跟云端占一下这个名字
+  if (cloudReady) {
+    if (!currentUser()) { showToast('登录后才可以取昵称哦 ✦'); return; }
+    const r = await claimNickname(v);
+    if (r === 'taken') { showToast('这个昵称已经有人用了，换一个吧 ✦'); return; }
+    if (r === 'need_login') { showToast('登录后才可以取昵称哦 ✦'); return; }
+    if (r === 'error') { showToast('云端没连上，昵称先记在本机了 ✦'); }
+  }
   setNick(v);
   const noteNick = $('noteNickInput');
   if (noteNick) noteNick.value = v;
@@ -296,6 +316,11 @@ refreshTreeLabel();
 if ($('nickInput')) $('nickInput').value = lastNick() || '';
 // 先渲染本地相册，再拉一次云端的公共树照片，拿到后立刻补挂上去
 (async () => {
+  // 上次停在「我的树」但这次没登录：先回公共树，不然一张照片一条留言都看不到
+  if (!currentUser() && getMode() === 'private') {
+    setMode('public');
+    refreshTreeLabel();
+  }
   await syncPhotos(true);
   if (cloudReady && await refreshCloud()) await syncPhotos(true);
   if (currentUser()) {
@@ -315,6 +340,18 @@ $('photoFileInput').addEventListener('change', async (e) => {
   e.target.value = '';
   if (!files.length) return;
 
+  // 必须登录才能挂照片：照片得跟着账号走，不然就是一条没人认领的记录
+  if (!currentUser()) {
+    showToast('挂照片要先登录哦，照片会跟着你的账号走 ✦');
+    setDockOpen(true);
+    const acc = $('authEmail');
+    if (acc) {
+      acc.focus();
+      if (acc.scrollIntoView) acc.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    }
+    return;
+  }
+
   // 还没取过昵称：挂照片前先问一句，这样别人打开时看到的是「昵称 挂的回忆」
   if (!lastNick()) {
     const input = window.prompt('给自己取个昵称吧（10 字内），别人打开这张照片会看到「昵称 挂的回忆」', '');
@@ -322,6 +359,18 @@ $('photoFileInput').addEventListener('change', async (e) => {
     if (nick) {
       if ($('nickInput')) $('nickInput').value = nick;
       if ($('noteNickInput')) $('noteNickInput').value = nick;
+    }
+  }
+
+  // 昵称是唯一身份：挂照片前确认这个名字还归自己
+  if (cloudReady && lastNick()) {
+    const nr = await claimNickname(lastNick());
+    if (nr === 'taken' || nr === 'need_login') {
+      showToast('这个昵称已经有人用了，先在侧栏换一个再挂 ✦');
+      setDockOpen(true);
+      const ni = $('nickInput');
+      if (ni) { ni.focus(); if (ni.select) ni.select(); }
+      return;
     }
   }
 
@@ -717,11 +766,12 @@ function renderMyPhotos() {
           ${n.mine ? `<button class="my-note-del" data-photo="${escHtml(p.id)}" data-note="${i}">删留言</button>` : ''}
         </div>`).join('')
       : '<div class="my-note-empty">这张还没有留言</div>';
-    return `<div class="my-item">
+    return `<div class="my-item" data-photo="${escHtml(p.id)}">
       <img class="my-thumb" src="${escHtml(p.url)}" alt="" loading="lazy" />
       <div class="my-info">
         <div class="my-name">✦ ${escHtml(photoDisplayTitle(p))}</div>
-        <div class="my-sub">${notes.length ? `${notes.length} 条留言` : '还没有留言'}</div>
+        <div class="my-sub">${notes.length ? `${notes.length} 条留言` : '还没有留言'
+          } · <span class="my-go">点开看留言 / 写留言 ›</span></div>
         <div class="my-notes">${noteHtml}</div>
       </div>
       ${deletable
@@ -803,6 +853,18 @@ myPhotosList.addEventListener('click', async (e) => {
       showToast('没删掉，可能是网络问题，等一下再试');
       delBtn.disabled = false;
     }
+    return;
+  }
+
+  // 点卡片任意位置：直接飞进这张照片，翻到背面看留言、写留言
+  const itemEl = e.target.closest('.my-item');
+  if (itemEl && itemEl.dataset.photo) {
+    const idx = (app.photos || []).findIndex((p) => p.id === itemEl.dataset.photo);
+    if (idx < 0) { showToast('这张照片暂时不在树上，刷新一下再试 ✦'); return; }
+    myPhotosModal.hidden = true;
+    openPolaroid(idx);
+    // 等卡片飞进画面的动画走完再翻面，避免两层动画抢戏
+    setTimeout(() => polaroidCard.classList.add('flipped'), 280);
   }
 });
 

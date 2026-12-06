@@ -165,6 +165,7 @@ function pickExt(type) {
 // 单张：先传存储桶，再写一条照片记录
 export async function uploadCloudPhoto(file, nick) {
   if (!cloudReady) return null;
+  if (!currentUser()) throw new Error('先登录再挂照片');
   const blob = await shrink(file);
   const stamp = Date.now();
   const day = new Date(stamp).toISOString().slice(0, 10);

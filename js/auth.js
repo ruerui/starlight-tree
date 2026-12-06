@@ -56,6 +56,44 @@ export async function nextAccount() {
   return String(n);
 }
 
+// 占一个昵称：同一个昵称只归第一个用它的账号
+export async function claimNickname(nick) {
+  if (!authReady) return 'ok';
+  const name = String(nick || '').trim().slice(0, 10);
+  if (!name) return 'empty';
+  try {
+    const res = await fetch(`${BASE}/rest/v1/rpc/claim_nickname`, {
+      method: 'POST',
+      headers: {
+        apikey: SUPABASE_ANON_KEY,
+        Authorization: `Bearer ${accessToken() || SUPABASE_ANON_KEY}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ p_nick: name }),
+    });
+    if (!res.ok) return 'error';
+    const v = await res.json();
+    return typeof v === 'string' ? v : 'error';
+  } catch { return 'error'; }
+}
+
+// 这个账号名是不是已经有主了（注册前先问一句，不然 Supabase 会直接把号建出来）
+export async function accountTaken(account) {
+  if (!authReady) return false;
+  const name = String(account || '').trim();
+  if (!name) return false;
+  try {
+    const res = await fetch(`${BASE}/rest/v1/rpc/account_taken`, {
+      method: 'POST',
+      headers: authHdr(),
+      body: JSON.stringify({ name }),
+    });
+    if (!res.ok) return false;
+    const v = await res.json();
+    return v === true;
+  } catch { return false; }
+}
+
 async function readError(res) {
   try {
     const j = await res.json();
