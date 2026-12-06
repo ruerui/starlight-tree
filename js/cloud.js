@@ -2,6 +2,7 @@
 // 不依赖 supabase-js，全部走 REST + Storage HTTP 接口；CONFIG 为空时整体自动降级为本地模式。
 
 import { SUPABASE_URL, SUPABASE_ANON_KEY, PHOTO_BUCKET } from './cloud-config.js';
+import { currentUser, accessToken } from './auth.js';
 
 export const cloudReady = !!(SUPABASE_URL && SUPABASE_ANON_KEY);
 
@@ -275,5 +276,134 @@ export async function deleteCloudPhoto(photo) {
   } catch {}
   photoList = photoList.filter((p) => p.cloudId !== photo.cloudId);
   delete noteMap[String(photo.cloudId)];
+  return true;
+}
+
+// —— 私密树（登录后）：照片存私有存储桶 + private_photos 表，只有本人能读 ——
+const PRIVATE_BUCKET = 'tree-private';
+let privList = [];
+let privLoaded = false;
+
+export function privateCloudPhotos() { return privList; }
+export function privateCloudLoaded() { return privLoaded; }
+
+function userHdr(extra = {}) {
+  const t = accessToken() || SUPABASE_ANON_KEY;
+  return { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${t}`, ...extra };
+}
+
+async function signPrivatePath(path) {
+  if (!path) return '';
+  try {
+    const res = await fetch(`${BASE}/storage/v1/object/sign/${PRIVATE_BUCKET}/${path}`, {
+      method: 'POST',
+      headers: userHdr({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ expiresIn: 60 * 60 * 24 * 7 }),
+    });
+    if (!res.ok) return '';
+    const j = await res.json();
+    if (!j || !j.signedURL) return '';
+    return `${BASE}/storage/v1${j.signedURL}`;
+  } catch { return ''; }
+}
+
+// 拉自己账号下的私密照片（换设备登录同一账号就能看到）
+export async function loadPrivatePhotos() {
+  const u = currentUser();
+  if (!u) { privList = []; privLoaded = false; return false; }
+  try {
+    const res = await fetch(`${BASE}/rest/v1/private_photos?select=id,path,nick,created_at&order=created_at.desc&limit=80`, { headers: userHdr() });
+    if (!res.ok) throw new Error(`private_photos ${res.status}`);
+    const rows = await res.json();
+    const out = [];
+    for (const r of (Array.isArray(rows) ? rows : [])) {
+      const url = await signPrivatePath(r.path);
+      if (!url) continue;
+      const nick = String(r.nick || '').trim();
+      out.push({
+        id: `priv-${r.id}`, cloudId: String(r.id), path: String(r.path || ''),
+        owner: u.id, url, source: 'private', scope: 'private',
+        title: nick ? `${nick} 挂的回忆` : '我挂的回忆',
+        nick,
+      });
+    }
+    privList = out;
+    privLoaded = true;
+    return true;
+  } catch (err) {
+    console.warn('[cloud] 私密照片读取失败：', err);
+    return false;
+  }
+}
+
+export async function uploadPrivatePhoto(file, nick) {
+  const u = currentUser();
+  if (!u) throw new Error('先登录再挂私密照片');
+  const blob = await shrink(file);
+  const stamp = Date.now();
+  const path = `${u.id}/${stamp}-${Math.random().toString(36).slice(2, 8)}.${pickExt(blob.type || file.type)}`;
+
+  const upRes = await fetch(`${BASE}/storage/v1/object/${PRIVATE_BUCKET}/${path}`, {
+    method: 'POST',
+    headers: userHdr({ 'Content-Type': blob.type || 'image/jpeg', 'x-upsert': 'true', 'cache-control': '31536000' }),
+    body: blob,
+  });
+  if (!upRes.ok) throw new Error(`私密照片上传失败 ${upRes.status}`);
+
+  const insRes = await fetch(`${BASE}/rest/v1/private_photos`, {
+    method: 'POST',
+    headers: userHdr({ 'Content-Type': 'application/json', Prefer: 'return=representation' }),
+    body: JSON.stringify({ owner: u.id, path, nick: cleanNick(nick) }),
+  });
+  if (!insRes.ok) throw new Error(`私密照片记录写入失败 ${insRes.status}`);
+  const rows = await insRes.json();
+  const row = Array.isArray(rows) ? rows[0] : null;
+  const url = await signPrivatePath(path);
+  const name = cleanNick(nick);
+  const item = {
+    id: row ? `priv-${row.id}` : `priv-${path}`,
+    cloudId: row ? String(row.id) : '',
+    path, owner: u.id, url, source: 'private', scope: 'private',
+    title: `${name} 挂的回忆`, nick: name,
+  };
+  privList = [item, ...privList];
+  return item;
+}
+
+export async function uploadPrivatePhotos(files, nick) {
+  const list = Array.from(files || []).filter((f) => f && String(f.type).startsWith('image/'));
+  const done = [];
+  let failed = 0;
+  for (const file of list) {
+    try {
+      const photo = await uploadPrivatePhoto(file, nick);
+      if (photo) done.push(photo);
+      else failed += 1;
+    } catch (err) {
+      failed += 1;
+      console.warn('[cloud] 私密照片没传上去：', err);
+    }
+  }
+  return { photos: done, failed };
+}
+
+export async function deletePrivatePhoto(photo) {
+  if (!photo) return false;
+  if (photo.cloudId) {
+    const res = await fetch(`${BASE}/rest/v1/private_photos?id=eq.${encodeURIComponent(photo.cloudId)}`, {
+      method: 'DELETE',
+      headers: userHdr({ Prefer: 'return=minimal' }),
+    });
+    if (!res.ok) throw new Error(`私密照片删除失败 ${res.status}`);
+  }
+  if (photo.path) {
+    try {
+      await fetch(`${BASE}/storage/v1/object/${PRIVATE_BUCKET}/${photo.path}`, {
+        method: 'DELETE',
+        headers: userHdr({ Prefer: 'return=minimal' }),
+      });
+    } catch {}
+  }
+  privList = privList.filter((p) => p !== photo && (!photo.cloudId || p.cloudId !== photo.cloudId));
   return true;
 }

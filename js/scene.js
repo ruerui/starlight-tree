@@ -78,6 +78,500 @@ export function createStarlightScene(container, onPhotoClick) {
 
   // 2. 36000 颗极细碎钻树身
   const shapes = buildTreeSandPositions(TREE_COUNT);
+  window.__shapes = shapes;
+
+  // 5. 咪菇（v279）：纯线稿素材 → 背景泛洪抠形 → 按区域密度撒点 + 厚度
+  shapes.migu = new Float32Array(shapes.tree);
+  shapes.miguDark = new Uint8Array(TREE_COUNT);
+  (function loadMiguShape() {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const s = sampleMiguEdges(img, 300);
+        if (!s || !s.pts.length) return;
+        const { pts, bbox } = s;
+        const bH = bbox.h, bW = bbox.w;
+        const H_WORLD = 13.9;
+        const bottomY = -3.3;
+        const cx = bbox.x + bW / 2, cy = bbox.y + bH / 2;
+        const arr = new Float32Array(TREE_COUNT * 3);
+        for (let i = 0; i < TREE_COUNT; i++) {
+          const p = pts[(Math.random() * pts.length) | 0];
+          const u = (p[0] - cx) / bH;
+          const v = (cy - p[1]) / bH;
+          arr[i * 3] = u * H_WORLD + (Math.random() - 0.5) * 0.07;
+          arr[i * 3 + 1] = bottomY + (0.5 + v) * H_WORLD + (Math.random() - 0.5) * 0.07;
+          // 统一厚度（v289 手感）：所有黑块一起鼓，眼睛自然陷进毛发里
+          const th = Math.abs(p[2]);
+          const zh = 1.3 * th;
+          const t = Math.random();
+          // 只在前后两片壳上撒点，不往中间填 → 侧面是干净的两片，中间没有贯穿亮线
+          arr[i * 3 + 2] = (t < 0.5 ? -1 : 1) * zh * (0.72 + 0.28 * Math.random());
+        }
+        shapes.migu = arr;
+        if (activeShape === 'migu') setShape('migu');
+      } catch (err) { console.warn('咪菇形态生成失败：', err); }
+    };
+    img.onerror = () => console.warn('咪菇立绘加载失败');
+    img.src = 'assets/migu.png?v=343';
+  })();
+
+  // 6. 樱桃小瑞：同一套线稿采样，换素材和尺寸
+  shapes.cherry = new Float32Array(shapes.tree);
+  (function loadCherryShape() {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const s = sampleMiguEdges(img, 480, { bgBright: true, hairDensity: 0.02, eyeDensity: 0.6, magThresh: 0.34, redPop: true });
+        if (!s || !s.pts.length) return;
+        const { pts, bbox } = s;
+        const bH = bbox.h;
+        const H_WORLD = 13.2;
+        const bottomY = -3.2;
+        const cx = bbox.x + bbox.w / 2, cy = bbox.y + bH / 2;
+        const arr = new Float32Array(TREE_COUNT * 3);
+        for (let i = 0; i < TREE_COUNT; i++) {
+          const p = pts[(Math.random() * pts.length) | 0];
+          const u = (p[0] - cx) / bH;
+          const v = (cy - p[1]) / bH;
+          arr[i * 3] = u * H_WORLD + (Math.random() - 0.5) * 0.07;
+          arr[i * 3 + 1] = bottomY + (0.5 + v) * H_WORLD + (Math.random() - 0.5) * 0.07;
+          // 与咪菇完全同一套厚度：只落前后两片壳，侧面就是完整的两片
+          const th = Math.abs(p[2]);
+          const zh = 1.3 * th;
+          const t = Math.random();
+          arr[i * 3 + 2] = (t < 0.5 ? -1 : 1) * zh * (0.72 + 0.28 * Math.random());
+        }
+        shapes.cherry = arr;
+        if (activeShape === 'cherry') setShape('cherry');
+      } catch (err) { console.warn('樱桃小瑞生成失败：', err); }
+    };
+    img.onerror = () => console.warn('樱桃小瑞素材加载失败');
+    img.src = 'assets/cherry.webp?v=343';
+  })();
+
+  // 7. 小花蕊：金发的浅发量，靠轮廓线起形，粉花单独点亮
+  shapes.huarui = new Float32Array(shapes.tree);
+  (function loadHuaruiShape() {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const s = sampleMiguEdges(img, 480, { bgBright: true, hairDensity: 0.03, eyeDensity: 0.65, magThresh: 0.42, pinkPop: true, goldHair: true, skinDensity: 0.03, bgNeutral: true });
+        if (!s || !s.pts.length) return;
+        const { pts, bbox } = s;
+        const bH = bbox.h;
+        const H_WORLD = 13.0;
+        const bottomY = -3.2;
+        const cx = bbox.x + bbox.w / 2, cy = bbox.y + bH / 2;
+        const arr = new Float32Array(TREE_COUNT * 3);
+        for (let i = 0; i < TREE_COUNT; i++) {
+          const p = pts[(Math.random() * pts.length) | 0];
+          const u = (p[0] - cx) / bH;
+          const v = (cy - p[1]) / bH;
+          arr[i * 3] = u * H_WORLD + (Math.random() - 0.5) * 0.07;
+          arr[i * 3 + 1] = bottomY + (0.5 + v) * H_WORLD + (Math.random() - 0.5) * 0.07;
+          const th = Math.abs(p[2]);
+          const zh = 1.3 * th;
+          const t = Math.random();
+          arr[i * 3 + 2] = (t < 0.5 ? -1 : 1) * zh * (0.72 + 0.28 * Math.random());
+        }
+        shapes.huarui = arr;
+        if (activeShape === 'huarui') setShape('huarui');
+      } catch (err) { console.warn('小花蕊生成失败：', err); }
+    };
+    img.onerror = () => console.warn('小花蕊素材加载失败');
+    img.src = 'assets/huarui.webp?v=343';
+  })();
+
+  // 8. 安豹：灰白毛色，靠中灰大眼 + 轮廓线 + 淡绿鼻尖起形
+  shapes.anbao = new Float32Array(shapes.tree);
+  (function loadAnbaoShape() {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const s = sampleMiguEdges(img, 480, {
+          bgBright: true, bgNeutral: true, grayHair: true, greenPop: true,
+          hairDensity: 0.008, eyeDensity: 0.12, magThresh: 0.62,
+          smallRatio: 1.2, darkLum: 0.68, skinDensity: 0.022,
+        });
+        if (!s || !s.pts.length) return;
+        const { pts, bbox } = s;
+        const bH = bbox.h;
+        const H_WORLD = 13.0;
+        const bottomY = -3.2;
+        const cx = bbox.x + bbox.w / 2, cy = bbox.y + bH / 2;
+        const arr = new Float32Array(TREE_COUNT * 3);
+        for (let i = 0; i < TREE_COUNT; i++) {
+          const p = pts[(Math.random() * pts.length) | 0];
+          const u = (p[0] - cx) / bH;
+          const v = (cy - p[1]) / bH;
+          arr[i * 3] = u * H_WORLD + (Math.random() - 0.5) * 0.07;
+          arr[i * 3 + 1] = bottomY + (0.5 + v) * H_WORLD + (Math.random() - 0.5) * 0.07;
+          const th = Math.abs(p[2]);
+          const zh = 1.3 * th;
+          const t = Math.random();
+          arr[i * 3 + 2] = (t < 0.5 ? -1 : 1) * zh * (0.72 + 0.28 * Math.random());
+        }
+        shapes.anbao = arr;
+        if (activeShape === 'anbao') setShape('anbao');
+      } catch (err) { console.warn('安豹生成失败：', err); }
+    };
+    img.onerror = () => console.warn('安豹素材加载失败');
+    img.src = 'assets/anbao.webp?v=343';
+  })();
+
+  // 9. 呆蜹：黑发大块 + 白脸，沿用樱桃那套黑块稀疏 + 眼睛亮圈
+  shapes.daier = new Float32Array(shapes.tree);
+  (function loadDaierShape() {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const s = sampleMiguEdges(img, 480, {
+          bgBright: true, bgNeutral: true, hairDensity: 0.02, eyeDensity: 0.6, magThresh: 0.34,
+        });
+        if (!s || !s.pts.length) return;
+        const { pts, bbox } = s;
+        const bH = bbox.h;
+        const H_WORLD = 13.2;
+        const bottomY = -3.2;
+        const cx = bbox.x + bbox.w / 2, cy = bbox.y + bH / 2;
+        const arr = new Float32Array(TREE_COUNT * 3);
+        for (let i = 0; i < TREE_COUNT; i++) {
+          const p = pts[(Math.random() * pts.length) | 0];
+          const u = (p[0] - cx) / bH;
+          const v = (cy - p[1]) / bH;
+          arr[i * 3] = u * H_WORLD + (Math.random() - 0.5) * 0.07;
+          arr[i * 3 + 1] = bottomY + (0.5 + v) * H_WORLD + (Math.random() - 0.5) * 0.07;
+          const th = Math.abs(p[2]);
+          const zh = 1.3 * th;
+          const t = Math.random();
+          arr[i * 3 + 2] = (t < 0.5 ? -1 : 1) * zh * (0.72 + 0.28 * Math.random());
+        }
+        shapes.daier = arr;
+        if (activeShape === 'daier') setShape('daier');
+      } catch (err) { console.warn('呆蜹生成失败：', err); }
+    };
+    img.onerror = () => console.warn('呆蜹素材加载失败');
+    img.src = 'assets/daier.webp?v=343';
+  })();
+
+  // 10. 火腿张：纯黑碗状短发 + 白脸大眼，蓝色小星鼻单独点亮
+  shapes.huotui = new Float32Array(shapes.tree);
+  (function loadHuotuiShape() {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const s = sampleMiguEdges(img, 480, {
+          bgBright: true, bgNeutral: true, bluePop: true,
+          hairDensity: 0.02, eyeDensity: 0.6, magThresh: 0.34,
+        });
+        if (!s || !s.pts.length) return;
+        const { pts, bbox } = s;
+        const bH = bbox.h;
+        const H_WORLD = 13.2;
+        const bottomY = -3.2;
+        const cx = bbox.x + bbox.w / 2, cy = bbox.y + bH / 2;
+        const arr = new Float32Array(TREE_COUNT * 3);
+        for (let i = 0; i < TREE_COUNT; i++) {
+          const p = pts[(Math.random() * pts.length) | 0];
+          const u = (p[0] - cx) / bH;
+          const v = (cy - p[1]) / bH;
+          arr[i * 3] = u * H_WORLD + (Math.random() - 0.5) * 0.07;
+          arr[i * 3 + 1] = bottomY + (0.5 + v) * H_WORLD + (Math.random() - 0.5) * 0.07;
+          const th = Math.abs(p[2]);
+          const zh = 1.3 * th;
+          const t = Math.random();
+          arr[i * 3 + 2] = (t < 0.5 ? -1 : 1) * zh * (0.72 + 0.28 * Math.random());
+        }
+        shapes.huotui = arr;
+        if (activeShape === 'huotui') setShape('huotui');
+      } catch (err) { console.warn('火腿张生成失败：', err); }
+    };
+    img.onerror = () => console.warn('火腿张素材加载失败');
+    img.src = 'assets/huotui.webp?v=343';
+  })();
+
+  // 背景从四边泛洪抠掉；剩下的是主体。轮廓+细线→亮粒子，黑块（头发/眼睛）→暗粒子
+  function sampleMiguEdges(img, targetW, opt) {
+    const smallRatio = (opt && opt.smallRatio) || 0.35;
+    const skinDensity = (opt && opt.skinDensity !== undefined) ? opt.skinDensity : 0.06;
+    const hairDensity = (opt && opt.hairDensity) || 0.28;
+    const eyeDensity = (opt && opt.eyeDensity) || 0.24;
+    const magThresh = (opt && opt.magThresh) || 0.16;
+    const W = targetW;
+    const H = Math.max(2, Math.round(targetW * (img.height / img.width)));
+    const cv = document.createElement('canvas');
+    cv.width = W; cv.height = H;
+    const ctx = cv.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(img, 0, 0, W, H);
+    const d0 = ctx.getImageData(0, 0, W, H).data;
+    const lum = new Float32Array(W * H);
+    for (let k = 0; k < W * H; k++) {
+      lum[k] = (0.299 * d0[k * 4] + 0.587 * d0[k * 4 + 1] + 0.114 * d0[k * 4 + 2]) / 255;
+    }
+    // 樱桃这种高饱和红色要被单独认出来，否则它会并进黑色头发，形状就丢了
+    const redMask = new Uint8Array(W * H);
+    if (opt && opt.redPop) {
+      for (let k = 0; k < W * H; k++) {
+        const r = d0[k * 4], g = d0[k * 4 + 1];
+        if (r - g > 70 && r > 120) redMask[k] = 1;
+      }
+    }
+    // 浅金发：低饱和浅暖色，单独认出来按头发稀疏处理，否则整片头发会铺满
+    const goldMask = new Uint8Array(W * H);
+    if (opt && opt.goldHair) {
+      for (let k = 0; k < W * H; k++) {
+        const r = d0[k * 4], g = d0[k * 4 + 1], b = d0[k * 4 + 2];
+        if (r > 198 && r - b > 26 && r - g > 6) goldMask[k] = 1;
+      }
+    }
+    // 中性灰发（灰白毛色）：靠冷暖中性 + 中等亮度认出来，按头发稀疏铺
+    const grayMask = new Uint8Array(W * H);
+    if (opt && opt.grayHair) {
+      for (let k = 0; k < W * H; k++) {
+        const r = d0[k * 4], g = d0[k * 4 + 1], b = d0[k * 4 + 2];
+        const nl = lum[k];
+        if (Math.abs(r - g) <= 4 && Math.abs(g - b) <= 4 && nl > 0.62 && nl < 0.93) grayMask[k] = 1;
+      }
+    }
+    // 粉色小花（发饰）同理：浅色容易混进皮肤，单独点亮一小簇
+    if (opt && opt.pinkPop) {
+      for (let k = 0; k < W * H; k++) {
+        const r = d0[k * 4], g = d0[k * 4 + 1], b = d0[k * 4 + 2];
+        if (r > 195 && r - g > 32 && b > 120 && b - g > 8) redMask[k] = 1;
+      }
+    }
+    // 淡绿（鼻子/叶子这类小色块）也单独点亮
+    if (opt && opt.greenPop) {
+      for (let k = 0; k < W * H; k++) {
+        const r = d0[k * 4], g = d0[k * 4 + 1], b = d0[k * 4 + 2];
+        if (g > 205 && g - r > 6 && g - b > 18) redMask[k] = 1;
+      }
+    }
+    // 淡蓝（小星星鼻这类点缀）
+    if (opt && opt.bluePop) {
+      for (let k = 0; k < W * H; k++) {
+        const r = d0[k * 4], g = d0[k * 4 + 1], b = d0[k * 4 + 2];
+        if (b > 190 && b - r > 30 && g > 170) redMask[k] = 1;
+      }
+    }
+    // 1) 取主体：线稿用「黑线当墙 + 四边泛洪」；彩图没有包边，直接按亮度抠主体
+    const mask = new Uint8Array(W * H);
+    if (opt && opt.bgBright) {
+      // 彩图：只把「接近纯白」的当背景，脸色（0.96 左右）要保住
+      const bgm = new Uint8Array(W * H);
+      const st0 = [];
+      const seed0 = (x, y) => {
+        const i = y * W + x;
+        if (bgm[i]) return;
+        const k = i * 4;
+        const cr = d0[k], cg = d0[k + 1], cb = d0[k + 2];
+        let isBg;
+        if (opt && opt.bgNeutral) {
+          // 白底稿要么纯白要么中性灰 254；身体/脸是暖白（通道之间有差），不能当背景吃掉
+          const neutral = Math.abs(cr - cg) <= 3 && Math.abs(cg - cb) <= 3 && Math.abs(cr - cb) <= 3;
+          isBg = neutral && cr >= 249 && cg >= 249 && cb >= 249;
+        } else {
+          isBg = cr > 250 && cg > 250 && cb > 250;
+        }
+        if (isBg) { bgm[i] = 1; st0.push(i); }
+      };
+      for (let x = 0; x < W; x++) { seed0(x, 0); seed0(x, H - 1); }
+      for (let y = 0; y < H; y++) { seed0(0, y); seed0(W - 1, y); }
+      while (st0.length) {
+        const p = st0.pop(), px = p % W, py = (p - px) / W;
+        if (px > 0) seed0(px - 1, py);
+        if (px < W - 1) seed0(px + 1, py);
+        if (py > 0) seed0(px, py - 1);
+        if (py < H - 1) seed0(px, py + 1);
+      }
+      const fg = new Uint8Array(W * H);
+      for (let i = 0; i < W * H; i++) if (!bgm[i]) fg[i] = 1;
+      const seen = new Int32Array(W * H).fill(-1);
+      const lab = new Int32Array(W * H).fill(-1);
+      let cur = 0, bestLab = -1, bestN = 0;
+      const stack = [];
+      for (let s = 0; s < W * H; s++) {
+        if (!fg[s] || seen[s] >= 0) continue;
+        cur++; let n = 0;
+        seen[s] = cur; lab[s] = cur; stack.length = 0; stack.push(s);
+        while (stack.length) {
+          const p = stack.pop(); n++;
+          const px = p % W, py = (p - px) / W;
+          for (let dy = -1; dy <= 1; dy++) {
+            for (let dx = -1; dx <= 1; dx++) {
+              const nx = px + dx, ny = py + dy;
+              if (nx < 0 || nx >= W || ny < 0 || ny >= H) continue;
+              const q = ny * W + nx;
+              if (fg[q] && seen[q] < 0) { seen[q] = cur; lab[q] = cur; stack.push(q); }
+            }
+          }
+        }
+        if (n > bestN) { bestN = n; bestLab = cur; }
+      }
+      for (let i = 0; i < W * H; i++) if (lab[i] === bestLab) mask[i] = 1;
+    } else {
+      const wall = new Uint8Array(W * H);
+      for (let i = 0; i < W * H; i++) if (lum[i] < 0.45) wall[i] = 1;
+      for (let k = 0; k < 2; k++) {
+        const b = new Uint8Array(W * H);
+        for (let y = 1; y < H - 1; y++) {
+          for (let x = 1; x < W - 1; x++) {
+            const i = y * W + x;
+            if (wall[i] || wall[i - 1] || wall[i + 1] || wall[i - W] || wall[i + W]) b[i] = 1;
+          }
+        }
+        wall.set(b);
+      }
+      const bg = new Uint8Array(W * H);
+      const st = [];
+      const seed = (x, y) => {
+        const i = y * W + x;
+        if (!bg[i] && !wall[i]) { bg[i] = 1; st.push(i); }
+      };
+      for (let x = 0; x < W; x++) { seed(x, 0); seed(x, H - 1); }
+      for (let y = 0; y < H; y++) { seed(0, y); seed(W - 1, y); }
+      while (st.length) {
+        const p = st.pop(), px = p % W, py = (p - px) / W;
+        if (px > 0) seed(px - 1, py);
+        if (px < W - 1) seed(px + 1, py);
+        if (py > 0) seed(px, py - 1);
+        if (py < H - 1) seed(px, py + 1);
+      }
+      for (let i = 0; i < W * H; i++) if (!bg[i]) mask[i] = 1;
+    }
+    let minX = W, maxX = 0, minY = H, maxY = 0;
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        if (!mask[y * W + x]) continue;
+        if (x < minX) minX = x; if (x > maxX) maxX = x;
+        if (y < minY) minY = y; if (y > maxY) maxY = y;
+      }
+    }
+    if (maxX <= minX) return null;
+    // 2) 距离变换：得到每个主体像素离轮廓多远（决定厚度和“是不是线”）
+    const INF = 1e6;
+    const dist = new Float32Array(W * H);
+    for (let i = 0; i < W * H; i++) dist[i] = mask[i] ? INF : 0;
+    const rel = (i, j, w) => Math.min(dist[i], dist[j] + w);
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const i = y * W + x;
+        if (!mask[i]) continue;
+        if (x > 0) dist[i] = rel(i, i - 1, 1);
+        if (y > 0) { dist[i] = rel(i, i - W, 1); if (x > 0) dist[i] = rel(i, i - W - 1, 1.41); if (x < W - 1) dist[i] = rel(i, i - W + 1, 1.41); }
+      }
+    }
+    for (let y = H - 1; y >= 0; y--) {
+      for (let x = W - 1; x >= 0; x--) {
+        const i = y * W + x;
+        if (!mask[i]) continue;
+        if (x < W - 1) dist[i] = rel(i, i + 1, 1);
+        if (y < H - 1) { dist[i] = rel(i, i + W, 1); if (x < W - 1) dist[i] = rel(i, i + W + 1, 1.41); if (x > 0) dist[i] = rel(i, i + W - 1, 1.41); }
+      }
+    }
+    let maxD = 1;
+    for (let i = 0; i < W * H; i++) if (dist[i] > maxD && dist[i] < INF) maxD = dist[i];
+    // 3) 黑块（开运算掉细线）：只剩头发、眼睛这种大色块
+    const dark0 = new Uint8Array(W * H);
+    const darkLum = (opt && opt.darkLum) ? opt.darkLum : 0.55;
+    for (let i = 0; i < W * H; i++) if (mask[i] && lum[i] < darkLum) dark0[i] = 1;
+    const erode = (src, n) => {
+      let a = src;
+      for (let k = 0; k < n; k++) {
+        const b = new Uint8Array(W * H);
+        for (let y = 1; y < H - 1; y++) {
+          for (let x = 1; x < W - 1; x++) {
+            const i = y * W + x;
+            if (a[i] && a[i - 1] && a[i + 1] && a[i - W] && a[i + W]) b[i] = 1;
+          }
+        }
+        a = b;
+      }
+      return a;
+    };
+    const dilate = (src, n) => {
+      let a = src;
+      for (let k = 0; k < n; k++) {
+        const b = new Uint8Array(W * H);
+        for (let y = 1; y < H - 1; y++) {
+          for (let x = 1; x < W - 1; x++) {
+            const i = y * W + x;
+            if (a[i] || a[i - 1] || a[i + 1] || a[i - W] || a[i + W]) b[i] = 1;
+          }
+        }
+        a = b;
+      }
+      return a;
+    };
+    const solid = dilate(erode(dark0, 5), 5);
+    const atL = (x, y) => lum[Math.min(H - 1, Math.max(0, y)) * W + Math.min(W - 1, Math.max(0, x))];
+    // 黑块按面积分大小：最大块是头发（给体积），其余小块是眼珠/嘴，贴前表面才不会糊
+    const label = new Uint8Array(W * H);
+    const areas = [];
+    let bestArea = 0;
+    for (let sy = 0; sy < H; sy++) {
+      for (let sx = 0; sx < W; sx++) {
+        const si = sy * W + sx;
+        if (!solid[si] || label[si]) continue;
+        const id = areas.length + 1;
+        let area = 0;
+        const q = [si];
+        label[si] = id;
+        while (q.length) {
+          const p0 = q.pop(), px = p0 % W, py = (p0 - px) / W;
+          area++;
+          if (px > 0 && !label[p0 - 1] && solid[p0 - 1]) { label[p0 - 1] = id; q.push(p0 - 1); }
+          if (px < W - 1 && !label[p0 + 1] && solid[p0 + 1]) { label[p0 + 1] = id; q.push(p0 + 1); }
+          if (py > 0 && !label[p0 - W] && solid[p0 - W]) { label[p0 - W] = id; q.push(p0 - W); }
+          if (py < H - 1 && !label[p0 + W] && solid[p0 + W]) { label[p0 + W] = id; q.push(p0 + W); }
+        }
+        areas.push(area);
+        if (area > bestArea) bestArea = area;
+      }
+    }
+    const isSmallBlk = new Uint8Array(areas.length + 1);
+    for (let k = 0; k < areas.length; k++) isSmallBlk[k + 1] = areas[k] < bestArea * smallRatio ? 1 : 0;
+    const pts = [];
+    for (let y = 1; y < H - 1; y++) {
+      for (let x = 1; x < W - 1; x++) {
+        const i = y * W + x;
+        if (!mask[i]) continue;
+        const d = dist[i] >= INF ? 0 : dist[i];
+        const thick = Math.min(1, Math.sqrt(d / (maxD * 0.55)));
+        const gx = (atL(x + 1, y - 1) + 2 * atL(x + 1, y) + atL(x + 1, y + 1))
+                 - (atL(x - 1, y - 1) + 2 * atL(x - 1, y) + atL(x - 1, y + 1));
+        const gy = (atL(x - 1, y + 1) + 2 * atL(x, y + 1) + atL(x + 1, y + 1))
+                 - (atL(x - 1, y - 1) + 2 * atL(x, y - 1) + atL(x + 1, y - 1));
+        const mag = Math.sqrt(gx * gx + gy * gy);
+        if (redMask[i]) {
+          // 樱桃发饰：高饱和红块整块点亮，贴在前表面一层，形状才读得出来
+          if (Math.random() < 0.92) pts.push([x, y, -0.55]);
+          continue;
+        }
+        if (mag > magThresh) {
+          // 明暗交界（眼线、睫毛、嘴、发际线）：贴在前表面，正面才清楚
+          if (Math.random() < 0.9) pts.push([x, y, -(0.3 + 0.7 * thick)]);
+        } else if (d <= 1.5) {
+          // 外轮廓：整圈亮线，头型、耳朵、脖子边缘靠它立住
+          if (Math.random() < 0.95) pts.push([x, y, -0.05]);
+        } else if (solid[i]) {
+          // 头发给体积；眼睛这类小块薄薄一层，不然会被前后点盖糊
+          if (isSmallBlk[label[i]]) {
+            if (Math.random() < eyeDensity) pts.push([x, y, -(0.35 + 0.65 * thick)]);
+          } else if (Math.random() < hairDensity) {
+            pts.push([x, y, 0.35 + 0.65 * thick]);
+          }
+        } else if (goldMask[i] || grayMask[i]) {
+          if (Math.random() < hairDensity) pts.push([x, y, 0.35 + 0.65 * thick]);
+        } else if (Math.random() < skinDensity) {
+          // 皮肤：薄薄铺在前表面，留空才有线稿的通透
+          pts.push([x, y, -0.8 * thick]);
+        }
+      }
+    }
+    return { pts, bbox: { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 } };
+  }
   const curPos = new Float32Array(shapes.tree);
   let targetPos = shapes.tree;
   const treeGeo = new THREE.BufferGeometry();
@@ -97,10 +591,11 @@ export function createStarlightScene(container, onPhotoClick) {
 
   const treeMat = new THREE.ShaderMaterial({
     vertexShader: TREE_SAND_VERT, fragmentShader: TREE_SAND_FRAG,
-    uniforms: { uTime: { value: 0 }, uPixelRatio: { value: dpr }, uGrow: { value: 0 }, uSweep: { value: 0 }, uBeat: { value: 0 } },
+    uniforms: { uTime: { value: 0 }, uPixelRatio: { value: dpr }, uGrow: { value: 0 }, uSweep: { value: 0 }, uSpread: { value: 0 }, uBeat: { value: 0 } },
     transparent: true, depthWrite: false, blending: THREE.NormalBlending, vertexColors: true,
   });
   root.add(new THREE.Points(treeGeo, treeMat));
+  window.__scene = scene; window.__root = root;
 
   // 3. 两条极纤细流光银丝
   const ribbonMat1 = new THREE.LineBasicMaterial({ color: 0xe6f5ff, transparent: true, opacity: 0.3 });
@@ -117,7 +612,50 @@ export function createStarlightScene(container, onPhotoClick) {
   let photoMeshes = [];
   let photos = [];
   const loader = new THREE.TextureLoader();
-  const realFrameTex = loader.load('./assets/diamond-frame.png', (t) => { t.colorSpace = THREE.SRGBColorSpace; });
+  // 树上相框：现场用 canvas 画一圈极细的祖母绿边框（比旧满钻框细得多，缩小后仍看得见）
+  function makeEmeraldFrameTexture() {
+    const W = 256, H = Math.round(W * 878 / 622);
+    const c = document.createElement('canvas');
+    c.width = W; c.height = H;
+    const ctx = c.getContext('2d');
+    const rrect = (x, y, w, h, r) => {
+      ctx.beginPath();
+      ctx.moveTo(x + r, y);
+      ctx.arcTo(x + w, y, x + w, y + h, r);
+      ctx.arcTo(x + w, y + h, x, y + h, r);
+      ctx.arcTo(x, y + h, x, y, r);
+      ctx.arcTo(x, y, x + w, y, r);
+      ctx.closePath();
+    };
+    const BW = 10;                      // 细框边宽（像素）
+    const g = ctx.createLinearGradient(0, 0, W, H);
+    g.addColorStop(0, '#9dffdf');
+    g.addColorStop(0.28, '#35dca8');
+    g.addColorStop(0.55, '#0f9a70');
+    g.addColorStop(0.8, '#40e6b4');
+    g.addColorStop(1, '#a8ffe0');
+    ctx.fillStyle = g;
+    rrect(0, 0, W, H, 12); ctx.fill();
+    // 中间掏空，只留细边
+    ctx.globalCompositeOperation = 'destination-out';
+    rrect(BW, BW, W - BW * 2, H - BW * 2, 9); ctx.fill();
+    ctx.globalCompositeOperation = 'source-over';
+    // 内沿一道亮线
+    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = '#ccfff0';
+    rrect(BW + 1.2, BW + 1.2, W - BW * 2 - 2.4, H - BW * 2 - 2.4, 8); ctx.stroke();
+    // 四角小钻
+    ctx.fillStyle = '#e8fff8';
+    [[BW / 2, BW / 2], [W - BW / 2, BW / 2], [BW / 2, H - BW / 2], [W - BW / 2, H - BW / 2]].forEach(([cx, cy]) => {
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - 4.2); ctx.lineTo(cx + 4.2, cy); ctx.lineTo(cx, cy + 4.2); ctx.lineTo(cx - 4.2, cy); ctx.closePath(); ctx.fill();
+    });
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+    return tex;
+  }
+  const realFrameTex = makeEmeraldFrameTexture();
   let photosVisible = true;
   let hiddenPhotoIdx = -1;
 
@@ -145,12 +683,14 @@ export function createStarlightScene(container, onPhotoClick) {
       const y = TREE_BASE_Y + t * TREE_HEIGHT;
       const r = (1 - t) * TREE_BASE_R + 0.44;
       const angle = idx * 2.39996 + 0.5;
-      const baseSize = PHOTO_SIZES[idx % PHOTO_SIZES.length] * (1.12 - t * 0.28);
+      // 每张照片大小都随机（0.68~1.0 倍），最大就是原来这一档，不会更大
+      const sizeJitter = 0.80 + Math.random() * 0.20;
+      const baseSize = PHOTO_SIZES[idx % PHOTO_SIZES.length] * sizeJitter * (1.12 - t * 0.28);
 
       const fh = baseSize * 1.38;
       const fw = fh * FRAME_ASPECT;
-      const pw = fw * 0.765;
-      const ph = fh * 0.745;
+      const pw = fw * 0.9219;   // 细框内窗（canvas 256 宽、边宽 10px）
+      const ph = fh * 0.9446;
       const boxAsp = pw / ph;
 
       const cardGroup = new THREE.Group();
@@ -163,7 +703,7 @@ export function createStarlightScene(container, onPhotoClick) {
 
       const picMat = new THREE.MeshBasicMaterial({ color: 0xdddddd });
       const picMesh = new THREE.Mesh(new THREE.PlaneGeometry(pw, ph), picMat);
-      picMesh.position.set(0, -fh * 0.058, 0.004);
+      picMesh.position.set(0, 0, 0.004);
       picMesh.userData = { photoIndex: idx, item };
       rimMesh.userData = { photoIndex: idx, item };
       cardGroup.add(picMesh, rimMesh);
@@ -264,20 +804,50 @@ export function createStarlightScene(container, onPhotoClick) {
   }
 
   function setShape(key) {
+    window.__dbgSetShape = (window.__dbgSetShape || []); window.__dbgSetShape.push(key + ':' + (shapes[key] ? 'has' : 'none'));
     if (!shapes[key]) return;
     activeShape = key;
     targetPos = shapes[key];
+    // 咪菇/樱桃是逐点线稿，慢慢过渡会先变成两片竖条，直接瞬移到位更稳
+    if ((key === 'migu' || key === 'cherry' || key === 'huarui' || key === 'anbao' || key === 'daier' || key === 'huotui') && shapes[key]) {
+      curPos.set(shapes[key]);
+      treeGeo.attributes.position.array.set(shapes[key]);
+      treeGeo.attributes.position.needsUpdate = true;
+    }
     const isTree = key === 'tree';
     ribbon1.visible = isTree;
     ribbon2.visible = isTree;
     veil.group.visible = isTree;
     polaris.group.visible = isTree;
+    photoGroup.visible = (key === 'migu' || key === 'cherry' || key === 'huarui' || key === 'anbao' || key === 'daier' || key === 'huotui') ? false : photosVisible;
     if (!isTree && introTime < LEAD_END) {
       introTime = LEAD_END + 1.5;
       treeMat.uniforms.uGrow.value = 1;
       seaMat.uniforms.uSeaReveal.value = 1;
       effects.updateLeadStar(1, false, 0, false);
     }
+    // 咪菇是线稿，正对镜头才看得清：自动摆正并暂停自转
+    if (key === 'migu' || key === 'cherry' || key === 'huarui' || key === 'anbao' || key === 'daier' || key === 'huotui') {
+      ctrl.targetRotY = Math.round(ctrl.rotY / (Math.PI * 2)) * Math.PI * 2;
+      ctrl.targetRotX = 0.02;
+    }
+    setTheme(activeTheme);
+  }
+
+  // 咪菇配色：黑块（头发、眼珠）压成近黑，其余沿用主题色，黑白分明
+  function paintMiguColors() {
+    const colAttr = treeGeo.attributes.color;
+    const flags = shapes.miguDark;
+    const th = THEMES[activeTheme] || THEMES.emerald;
+    if (!flags || !th) return;
+    const base = new THREE.Color(th.treeColors[0]);
+    const darkC = new THREE.Color(0.015, 0.025, 0.025);
+    const lightC = new THREE.Color(0.90, 1.0, 0.95).lerp(base, 0.22);
+    for (let i = 0; i < TREE_COUNT; i++) {
+      const c = flags[i] ? darkC : lightC;
+      colAttr.setXYZ(i, c.r, c.g, c.b);
+    }
+    colAttr.needsUpdate = true;
   }
 
   function setPhotosVisible(v) { photosVisible = v; photoGroup.visible = v; }
@@ -322,6 +892,7 @@ export function createStarlightScene(container, onPhotoClick) {
     beat: 0, bass: 0, mid: 0, treble: 0,
   };
   const raycaster = new THREE.Raycaster(), pointer = new THREE.Vector2();
+  window.__ctrl = ctrl;
   function hitTestPhoto(clientX, clientY) {
     if (!photosVisible) return false;
     pointer.x = (clientX / window.innerWidth) * 2 - 1;
@@ -400,7 +971,7 @@ export function createStarlightScene(container, onPhotoClick) {
     veil.update(elapsed, grow);
 
     // 缓缓优雅自转
-    if (ctrl.autoSpin) ctrl.targetRotY += dt * (introTime < LEAD_END ? 0.12 : 0.16);
+    if (ctrl.autoSpin && activeShape !== 'migu' && activeShape !== 'cherry' && activeShape !== 'huarui' && activeShape !== 'anbao' && activeShape !== 'daier' && activeShape !== 'huotui') ctrl.targetRotY += dt * (introTime < LEAD_END ? 0.12 : 0.16);
     // 与帧率无关的平滑跟随，手感更顺
     const follow = Math.min(1, dt * 16);
     ctrl.rotY += (ctrl.targetRotY - ctrl.rotY) * follow;
@@ -411,9 +982,11 @@ export function createStarlightScene(container, onPhotoClick) {
     const dTarget = Math.abs(ctrl.targetRotY - prevTargetRotY);
     prevTargetRotY = ctrl.targetRotY;
     spinSpeed += ((dTarget / Math.max(dt, 0.001)) - spinSpeed) * Math.min(1, dt * 12);
-    const spreadGoal = Math.min(0.95, spinSpeed * 0.085);
+    // 转得越快，脚下银河被离心力甩开越彻底；松手后随惯性慢慢收拢
+    const spreadGoal = Math.min(0.98, spinSpeed * 0.095);
     seaSpread += (spreadGoal - seaSpread) * Math.min(1, dt * (spreadGoal > seaSpread ? 7 : 1.15));
     seaMat.uniforms.uSpread.value = seaSpread;
+    treeMat.uniforms.uSpread.value = seaSpread;
     seaPoints.rotation.y = elapsed * 0.045;
     // 运镜与树的生长同步：树越长越大，镜头同步从近景退到远景，落定那刻正好收尾
     const pull = DOLLY_NEAR + (1 - DOLLY_NEAR) * grow;
@@ -453,8 +1026,45 @@ export function createStarlightScene(container, onPhotoClick) {
     setTheme, setShape, setPhotosVisible, setPhotoHiddenIndex, getPhotoScreenOffset, replayIntro, rebuildPhotos,
     triggerDiamondRain: () => effects.triggerDiamondRain(8.0),
     spawnFirework: () => effects.spawnFirework(),
+    launchRocket: (y) => effects.launchRocket(y),
+    triggerTextFirework: (txt) => effects.triggerTextFirework(txt),
     launchWishStar: () => effects.launchWishStar(activeTheme),
     hitTestPhoto, ctrl,
     get photos() { return photos; },
   };
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

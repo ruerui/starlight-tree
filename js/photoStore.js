@@ -1,5 +1,5 @@
 // 星钻圣诞树 · 通用开源相册引擎（自动读取 photos/manifest.json + 浏览器 IndexedDB 持久化用户上传照片）
-import { cloudPhotos } from './cloud.js';
+import { cloudPhotos, privateCloudPhotos } from './cloud.js';
 
 const DB_NAME = 'xinzuan_tree_photos_v1';
 const STORE_NAME = 'uploads';
@@ -30,6 +30,7 @@ export async function loadUploadedPhotos() {
           title: r.title,
           url: URL.createObjectURL(r.blob),
           source: 'upload',
+          scope: r.scope === 'private' ? 'private' : 'public',
         })));
       };
       req.onerror = () => resolve([]);
@@ -39,7 +40,7 @@ export async function loadUploadedPhotos() {
   }
 }
 
-export async function saveUploadedFiles(fileList) {
+export async function saveUploadedFiles(fileList, scope = 'public') {
   const files = Array.from(fileList || []).filter((f) => f.type.startsWith('image/'));
   if (!files.length) return [];
   const db = await openDB();
@@ -51,9 +52,9 @@ export async function saveUploadedFiles(fileList) {
     files.forEach((file, i) => {
       const id = `up-${now}-${i}-${Math.random().toString(36).slice(2, 6)}`;
       const cleanName = file.name.replace(/\.[^.]+$/, '').slice(0, 18) || `回忆`;
-      const record = { id, title: cleanName, blob: file, addedAt: now + i };
+      const record = { id, title: cleanName, blob: file, addedAt: now + i, scope };
       store.put(record);
-      added.push({ id, title: cleanName, url: URL.createObjectURL(file), source: 'upload' });
+      added.push({ id, title: cleanName, url: URL.createObjectURL(file), source: 'upload', scope });
     });
     tx.oncomplete = resolve;
     tx.onerror = () => reject(tx.error);
@@ -109,7 +110,8 @@ export async function loadFolderPhotos() {
 export async function loadAllPhotos() {
   const [folderList, uploadList] = await Promise.all([loadFolderPhotos(), loadUploadedPhotos()]);
   const cloudList = cloudPhotos();
-  const all = [...folderList, ...uploadList, ...cloudList];
+  const privList = privateCloudPhotos();     // 登录后自己账号下的私密照片
+  const all = [...folderList, ...uploadList, ...cloudList, ...privList];
   return all.map((item, idx) => ({
     ...item,
     index: idx,

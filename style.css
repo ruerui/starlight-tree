@@ -88,6 +88,24 @@ html, body {
   mask-image: linear-gradient(180deg, rgba(0,0,0,.34) 0px, rgba(0,0,0,.34) 16px, #000 17px, #000 323px, rgba(0,0,0,.34) 324px, rgba(0,0,0,.34) 340px);
 }
 .photo-marquee[hidden] { display: none; }
+
+/* 右侧与留言带对称的许愿带：只滚愿望文字，不带昵称 */
+.wish-marquee {
+  position: fixed;
+  top: clamp(96px, 17vh, 196px);
+  right: clamp(20px, 5.5vw, 76px);
+  width: 178px;
+  height: 340px;
+  z-index: 9;
+  overflow: hidden;
+  pointer-events: none;
+  opacity: .9;
+  -webkit-mask-image: linear-gradient(180deg, rgba(0,0,0,.34) 0px, rgba(0,0,0,.34) 16px, #000 17px, #000 323px, rgba(0,0,0,.34) 324px, rgba(0,0,0,.34) 340px);
+  mask-image: linear-gradient(180deg, rgba(0,0,0,.34) 0px, rgba(0,0,0,.34) 16px, #000 17px, #000 323px, rgba(0,0,0,.34) 324px, rgba(0,0,0,.34) 340px);
+}
+.wish-marquee[hidden] { display: none; }
+.wish-track .mq-line { text-align: right; }
+.wish-track .mq-line b { color: #ffe9a8; font-weight: 500; }
 .marquee-track { display: flex; flex-direction: column; width: 100%; will-change: transform; }
 .marquee-group { display: flex; flex-direction: column; }
 .mq-line {
@@ -103,11 +121,28 @@ html, body {
 }
 .mq-line b { color: #9cf3cc; font-weight: 500; }
 @keyframes marquee-run { from { transform: translateY(0); } to { transform: translateY(-50%); } } to { transform: translateY(-50%); } }
-/* 手机竖屏不出现 */
+/* 手机竖屏：左侧留言带不出现，右侧愿望带收窄保留（只放愿望，占位不挡树） */
 @media (max-width: 720px) and (orientation: portrait) {
   .photo-marquee { display: none; }
+  .wish-marquee {
+    top: 86px;
+    right: 10px;
+    width: 96px;
+    height: 210px;
+  }
+  .wish-track .mq-line { font-size: 10px; line-height: 15px; height: 15px; }
 }
 /* 底部提示文字已移除，只留纯净星空 */
+
+/* 账号状态行 */
+.account-line {
+  font-size: 11px;
+  line-height: 16px;
+  color: rgba(200, 255, 235, 0.78);
+  padding: 2px 2px 6px;
+  word-break: break-all;
+}
+.account-line.warn { color: #ffd9a0; }
 
 /* 右侧可收起极简拉手胶囊（不占星空画面） */
 .dock-tab {
@@ -597,12 +632,12 @@ html, body {
   /* 底部快捷圆钮：更小、贴近屏幕底、避开 iPhone 底部安全区 */
   .bottom-bar {
     bottom: calc(10px + env(safe-area-inset-bottom, 0px));
-    gap: 6px;
-    padding: 5px 9px;
+    gap: 4px;
+    padding: 5px 8px;
     max-width: calc(100vw - 20px);
   }
-  .orb-btn { width: 31px; height: 31px; font-size: 12.5px; }
-  .orb-btn .ico { width: 15px; height: 15px; }
+  .orb-btn { width: 28px; height: 28px; font-size: 11.5px; }
+  .orb-btn .ico { width: 14px; height: 14px; }
   .bar-restore { bottom: calc(6px + env(safe-area-inset-bottom, 0px)); }
 
   /* 侧栏改成底部上滑面板，铺满宽度，不用挤在右侧 */

@@ -13,6 +13,7 @@ export const TREE_SAND_VERT = `
   uniform float uPixelRatio;
   uniform float uGrow;
   uniform float uSweep;
+  uniform float uSpread;
   uniform float uBeat;
   varying vec3 vColor;
   varying float vAlpha;
@@ -34,13 +35,31 @@ export const TREE_SAND_VERT = `
       pos.y -= (1.0 - reveal) * 0.45;
     }
 
+    // 高速旋转：整团粒子被离心力吹散成星尘。方向逐粒子随机，否则会甩出放射状硬线
+    if (uSpread > 0.001) {
+      float h1 = fract(sin(aPhase * 12.9898) * 43758.5453);
+      float h2 = fract(sin(aPhase * 78.233 + 11.7) * 12345.6789);
+      float h3 = fract(sin(aPhase * 39.425 + 5.1) * 24634.6345);
+      float r0 = length(pos.xz);
+      float baseAng = atan(pos.z, pos.x);
+      // 中轴附近的粒子额外给推力，不然正中会拖出一条亮线
+      float centerBoost = 1.0 + (1.0 - smoothstep(0.0, 2.4, r0)) * 0.85;
+      float grow = 1.0 + uSpread * (0.26 + h1 * 1.05) * centerBoost;
+      // 绝对位移：中心那圈半径太小，只按比例放大散不开，得额外推出去才彻底化雾
+      float push = uSpread * (1.7 + h1 * 4.8) * centerBoost;
+      float twist = uSpread * (0.55 + h2 * 1.6) * (0.65 + h3 * 0.7);
+      float ang = baseAng + twist;
+      pos.xz = vec2(cos(ang), sin(ang)) * (r0 * grow + push);
+      pos.y += (h2 - 0.5) * 9.5 * uSpread + (h3 - 0.5) * 2.6 * uSpread;
+    }
+
     // 落定瞬间从树顶滑落树底的柔和光波
     float sweepBand = exp(-pow((aHeight - (1.0 - uSweep)) * 7.5, 2.0)) * step(0.001, uSweep) * step(uSweep, 1.15);
 
     float twinkle = 0.55 + 0.45 * sin(uTime * (1.8 + aAccent * 2.8) + aPhase);
     float glint = pow(max(0.0, sin(uTime * (2.4 + aAccent * 3.8) + aPhase * 1.7)), 12.0);
     vFlash = clamp(glint * (0.45 + 0.9 * aAccent) + birthPop * 0.65 + sweepBand * 0.75 + uBeat * 0.3, 0.0, 1.25);
-    vAlpha = reveal * clamp(0.56 + 0.42 * twinkle + vFlash * 0.35, 0.0, 0.98);
+    vAlpha = reveal * clamp(0.56 + 0.42 * twinkle + vFlash * 0.35, 0.0, 0.98) * (1.0 - 0.42 * clamp(uSpread, 0.0, 1.0));
 
     vec4 mvPos = modelViewMatrix * vec4(pos, 1.0);
     float maxPx = aAccent > 0.7 ? 15.0 : 5.8;
@@ -112,28 +131,31 @@ export const SEA_VERT = `
     float cs = cos(swirlAngle), sn = sin(swirlAngle);
     pos.xz = mat2(cs, -sn, sn, cs) * (pos.xz * (0.62 + 0.38 * revealed));
         // 旋转时外围银河被离心力甩散：角度、半径、高度全部随机化，圈线彻底化开成星尘雾
-    float ringW = smoothstep(2.0, 14.0, aRadius);
-    float sp = uSpread * ringW;
+    // 从中心开始就一起被甩开，否则内圈会留一圈清晰旋臂
+    float ringW = smoothstep(0.8, 8.0, aRadius);
+    float sp = uSpread * (0.6 + 0.4 * ringW);
     float h1 = fract(sin(aPhase * 12.9898) * 43758.5453);
     float h2 = fract(sin(aPhase * 78.233 + aRadius * 3.17) * 12345.6789);
     float h3 = fract(sin(aPhase * 39.425 + aRadius * 7.91) * 24634.6345);
     float rr = length(pos.xz);
-    float aa = atan(pos.z, pos.x) + (h1 - 0.5) * sp * 2.6;
-    rr *= 1.0 + sp * (0.45 + 1.15 * h2);
+    float aa = atan(pos.z, pos.x) + (h3 - 0.5) * sp * 3.4 + (h2 - 0.5) * sp * 2.2;
+    float rPush = rr * (1.0 + sp * (0.5 + 1.3 * h2)) + sp * (1.9 + 4.6 * h1);
+    rr = mix(rPush, 1.2 + 16.0 * h1, clamp(sp * 0.45, 0.0, 1.0));
     pos.xz = vec2(cos(aa), sin(aa)) * rr;
     pos.y += (h3 - 0.5) * sp * 2.6 + sp * 0.25 * sin(aRadius * 0.9 + aPhase);
     float wakeGlow = exp(-pow((aRadius - revealEdge) * 0.65, 2.0)) * step(0.02, uSeaReveal) * step(uSeaReveal, 0.99);
 
     float radialFade = 1.0 - smoothstep(16.0, 27.5, aRadius);
-    float centerHollow = smoothstep(0.55, 1.65, aRadius);
-    float pulse = exp(-pow((aRadius - uPulseR) * 0.55, 2.0)) * step(0.1, uPulseR) * step(uPulseR, 27.0);
+    float centerHollow = mix(smoothstep(0.55, 1.65, aRadius), 1.0, clamp(uSpread * 1.15, 0.0, 1.0));
+    // 散开时把环形脉冲压掉，否则星尘里会剩一道很扎眼的亮弧线
+    float pulse = exp(-pow((aRadius - uPulseR) * 0.55, 2.0)) * step(0.1, uPulseR) * step(uPulseR, 27.0) * (1.0 - 0.92 * clamp(uSpread, 0.0, 1.0));
     float twinkle = 0.65 + 0.35 * sin(uTime * 1.7 + aPhase);
     float audioLift = outerSea * clamp((max(0.0, bassWave) * 0.65 + max(0.0, midWave) * 0.5 + uTreble * 0.35), 0.0, 0.85);
-    vAudioGlow = audioLift;
+    vAudioGlow = audioLift + clamp(uSpread, 0.0, 1.0) * 0.55;
 
-    vAlpha = revealed * radialFade * centerHollow * (1.0 - 0.35 * clamp(uSpread, 0.0, 1.0)) * clamp((0.42 + 0.58 * aCrest) * twinkle + pulse * 0.48 + wakeGlow * 0.55 + audioLift * 0.35, 0.0, 1.0);
+    vAlpha = revealed * radialFade * centerHollow * (1.0 + 0.75 * clamp(uSpread, 0.0, 1.0)) * clamp((0.42 + 0.58 * aCrest) * twinkle + pulse * 0.48 + wakeGlow * 0.55 + audioLift * 0.35, 0.0, 1.0);
     vec4 mvPos = modelViewMatrix * vec4(pos, 1.0);
-    float sz = (1.95 + aCrest * 2.3 + pulse * 1.2 + wakeGlow * 1.4 + audioLift * 1.4) * uPixelRatio;
+    float sz = (1.95 + aCrest * 2.3 + pulse * 1.2 + wakeGlow * 1.4 + audioLift * 1.4 + 1.5 * clamp(uSpread, 0.0, 1.0)) * uPixelRatio;
     gl_PointSize = revealed > 0.01 ? clamp(sz * (25.0 / max(1.0, -mvPos.z)), 1.35, 5.8) : 0.0;
     gl_Position = projectionMatrix * mvPos;
   }

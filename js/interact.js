@@ -3,7 +3,13 @@ import { createStarlightScene } from './scene.js';
 import { createGestureController } from './gestures.js';
 import { loadPhotoNotes, savePhotoNote, loadWishes, saveWish } from './config.js';
 import { loadAllPhotos, saveUploadedFiles, clearUploadedPhotos, deleteUploadedPhoto } from './photoStore.js';
-import { cloudReady, refreshCloud, uploadCloudPhotos, deleteCloudPhoto, isMyCloudPhoto } from './cloud.js';
+import {
+  cloudReady, refreshCloud, uploadCloudPhotos, deleteCloudPhoto, isMyCloudPhoto,
+  loadPrivatePhotos, uploadPrivatePhotos, deletePrivatePhoto,
+} from './cloud.js';
+import {
+  authReady, currentUser, userEmail, displayName, nextAccount, signIn, signUp, signOut, refreshSession,
+} from './auth.js';
 import {
   getMode, setMode, getTreeProfile, setTreeName, setHideName, getTreeLabel,
   filterPhotos, listNotes, addNote, deleteNote, lastNick, setNick, seedNotesIfEmpty,
@@ -93,7 +99,7 @@ function buildMarquee() {
 // 启动时自动加载 photos/ 文件夹 + 浏览器本地导入的回忆照片（空相册也能优雅运行）
 async function syncPhotos(silent = true) {
   const raw = await loadAllPhotos();
-  const list = filterPhotos(raw);      // 公用树看全部，私人树只看自己挂的
+  const list = filterPhotos(raw);      // 公共树看全部，私人树只看自己挂的
   app.rebuildPhotos(list);
   buildMarquee();
   const hasUploads = raw.some((p) => p.source === 'upload');
@@ -102,6 +108,126 @@ async function syncPhotos(silent = true) {
 }
 
 // —— 树名与公/私切换 ——
+// —— 账号：登录后私密树可跨设备 ——
+function refreshAccountUI() {
+  const u = currentUser();
+  const label = $('accountState');
+  if (label) {
+    label.textContent = u ? `已登录：${displayName()}` : '未登录（私密树只在本机）';
+    label.classList.toggle('warn', !u);
+  }
+  if ($('logoutBtn')) $('logoutBtn').hidden = !u;
+  if ($('loginBtn')) $('loginBtn').hidden = !!u;
+  if ($('signupBtn')) $('signupBtn').hidden = !!u;
+  if ($('authEmail')) $('authEmail').hidden = !!u;
+  if ($('authPassword')) $('authPassword').hidden = !!u;
+}
+
+function authInputs() {
+  return { email: $('authEmail') ? $('authEmail').value.trim() : '', password: $('authPassword') ? $('authPassword').value : '' };
+}
+
+// 账号是纯数字：8 位起，用满 99999999 自动涨到 9 位
+// 密码规则：8 个数字 + 2 个小写字母，共 10 位
+const PWD_RE = /^(?=(?:[^0-9]*[0-9]){8})(?=(?:[^a-z]*[a-z]){2})[0-9a-z]{10}$/;
+
+function checkAccount(name) {
+  if (!name) return '';
+  if (name.includes('@')) return '';
+  if (!/^\d{8,12}$/.test(name)) return '账号是纯数字，至少 8 位';
+  return '';
+}
+
+async function afterAuth() {
+  await loadPrivatePhotos();
+  await syncPhotos(true);
+  refreshAccountUI();
+}
+
+// 待用账号：分配后先存本机，刷新页面也不会把号弄丢
+const PENDING_KEY = 'xinzuan_pending_acc';
+function takePending() { try { return localStorage.getItem(PENDING_KEY) || ''; } catch { return ''; } }
+function setPending(v) { try { v ? localStorage.setItem(PENDING_KEY, v) : localStorage.removeItem(PENDING_KEY); } catch {} }
+
+// 启动时若还没登录、且之前分配过号码，就填回去
+if (!currentUser()) {
+  const pend = takePending();
+  if (pend && $('authEmail')) $('authEmail').value = pend;
+}
+
+$('loginBtn')?.addEventListener('click', async () => {
+  const { email, password } = authInputs();
+  if (!email || password.length < 6) { showToast('填账号和密码'); return; }
+  const btn = $('loginBtn'); btn.disabled = true;
+  try {
+    await signIn(email, password);
+    setPending('');
+    await afterAuth();
+    showToast(`登录成功，欢迎回来 ${displayName()} ✦`);
+  } catch (err) { showToast(String(err.message || '登录失败').replace('Invalid login credentials', '账号或密码不对')); }
+  finally { btn.disabled = false; }
+});
+
+$('signupBtn')?.addEventListener('click', async () => {
+  const btn = $('signupBtn');
+  let { email, password } = authInputs();
+
+  // 第一步：还没有账号 → 自动分配一个未注册的号码，等用户设密码
+  if (!email) {
+    btn.disabled = true;
+    try {
+      const acc = await nextAccount();
+      if ($('authEmail')) $('authEmail').value = acc;
+      setPending(acc);
+      showToast(`账号已生成：${acc}，设置密码后再点一次注册`);
+    } catch (err) { showToast(String(err.message || '分配账号失败，稍后再试')); }
+    finally { btn.disabled = false; }
+    return;
+  }
+
+  // 第二步：密码合规就注册（自动登录）
+  if (!PWD_RE.test(password)) { showToast('密码要 8 个数字 + 2 个小写字母，共 10 位'); return; }
+  const bad = checkAccount(email);
+  if (bad) { showToast(bad); return; }
+
+  btn.disabled = true;
+  try {
+    let acc = email;
+    for (let i = 0; i < 3; i++) {
+      try {
+        const r = await signUp(acc, password);
+        if (r.needsConfirm) { refreshAccountUI(); showToast('注册成功，去邮箱点确认后再登录'); }
+        else {
+          setPending('');
+          await afterAuth();
+          showToast(`注册成功，你的账号是 ${displayName()}，记好了 ✦`);
+        }
+        return;
+      } catch (err) {
+        const msg = String(err.message || '注册失败');
+        // 号码已被占用：换下一个未注册的号再试
+        if (/already|exists|registered/i.test(msg) && i < 2) {
+          acc = await nextAccount();
+          if ($('authEmail')) $('authEmail').value = acc;
+          setPending(acc);
+          continue;
+        }
+        showToast(msg);
+        return;
+      }
+    }
+  } finally { btn.disabled = false; }
+});
+
+$('logoutBtn')?.addEventListener('click', async () => {
+  await signOut();
+  await loadPrivatePhotos();
+  await syncPhotos(true);
+  refreshAccountUI();
+  showToast('已退出登录');
+});
+refreshAccountUI();
+
 function refreshTreeLabel() {
   const label = $('treeLabel');
   if (label) {
@@ -128,6 +254,9 @@ $('modeGroup').addEventListener('click', async (e) => {
   if (!btn) return;
   setMode(btn.dataset.mode);
   refreshTreeLabel();
+  if (btn.dataset.mode === 'private' && !currentUser()) {
+    showToast('私密树现在只在本机；登录后换设备也能看到 ✦');
+  }
   await syncPhotos(true);
 });
 
@@ -169,9 +298,17 @@ if ($('nickInput')) $('nickInput').value = lastNick() || '';
 (async () => {
   await syncPhotos(true);
   if (cloudReady && await refreshCloud()) await syncPhotos(true);
+  if (currentUser()) {
+    await refreshSession();
+    if (await loadPrivatePhotos()) await syncPhotos(true);
+    refreshAccountUI();
+  }
 })();
 // 每 12 秒对一次滚动带（别人新留的言、云端更新也能滚上来）
 setInterval(() => buildMarquee(), 12000);
+// 右侧愿望带：启动即渲染，之后定期刷新
+buildWishMarquee();
+setInterval(() => buildWishMarquee(), 20000);
 
 $('photoFileInput').addEventListener('change', async (e) => {
   const files = Array.from(e.target.files || []).filter((f) => String(f.type).startsWith('image/'));
@@ -188,8 +325,26 @@ $('photoFileInput').addEventListener('change', async (e) => {
     }
   }
 
+  // 私密树：照片只存在本机浏览器，不上云端，别人打开看不到
+  const isPrivateTree = getMode() === 'private';
+
+  // 私密树 + 已登录：照片进自己账号的私有云空间，换设备登录同一账号也能看到
+  if (isPrivateTree && currentUser()) {
+    showToast('正在挂到我的树（账号云端）…');
+    const { photos: uploaded, failed } = await uploadPrivatePhotos(files, lastNick());
+    if (uploaded.length) {
+      await loadPrivatePhotos();
+      await syncPhotos(true);
+      showToast(failed
+        ? `已挂上 ${uploaded.length} 张，${failed} 张没传上去 ✦`
+        : `已挂到我的树，只有你能看到 ✦`);
+      return;
+    }
+    showToast('云端没传上去，先存在本机浏览器里');
+  }
+
   // 公共树在线：照片直接进云端，所有人都能看到（不再存一份本地的，免得出现两张一样的）
-  if (cloudReady) {
+  if (cloudReady && !isPrivateTree) {
     showToast('正在挂到公共树上…');
     const { photos: uploaded, failed } = await uploadCloudPhotos(files, lastNick());
     if (uploaded.length) {
@@ -201,16 +356,18 @@ $('photoFileInput').addEventListener('change', async (e) => {
       return;
     }
     // 云端全挂了，退回本地，至少自己还能看
-    const added = await saveUploadedFiles(files);
+    const added = await saveUploadedFiles(files, isPrivateTree ? 'private' : 'public');
     await syncPhotos(true);
     showToast(added.length ? '云端没连上，先存在本机浏览器里了' : '照片没挂上去，再试一次吧');
     return;
   }
 
-  const added = await saveUploadedFiles(files);
+  const added = await saveUploadedFiles(files, isPrivateTree ? 'private' : 'public');
   if (!added.length) return;
   await syncPhotos(true);
-  showToast(`已添加 ${added.length} 张照片并保存在本机浏览器 ✦`);
+  showToast(isPrivateTree
+    ? `已挂到我的树，只有你自己能看 ✦`
+    : `已添加 ${added.length} 张照片并保存在本机浏览器 ✦`);
 });
 
 $('clearPhotosBtn').addEventListener('click', async () => {
@@ -307,6 +464,8 @@ function triggerRain() {
 }
 $('rainBtn').addEventListener('click', triggerRain);
 $('quickRainBtn').addEventListener('click', triggerRain);
+$('quickWishBtn').addEventListener('click', openWishModal);
+$('quickFireworkBtn').addEventListener('click', triggerFireworks);
 
 let photosShown = true;
 $('togglePhotosBtn').addEventListener('click', () => {
@@ -388,7 +547,7 @@ function fillPolaroidContent(idx) {
     const canDel = item.source === 'cloud' ? isMyCloudPhoto(item) : item.source === 'upload';
     delBtn.hidden = !canDel;
   }
-  // 留言：公用树上大家都能留、都能看；私人树只留自己的
+  // 留言：公共树上大家都能留、都能看；私人树只留自己的
   $('noteNickInput').value = lastNick() || '';
   noteInput.value = '';
   if (getMode() === 'public') seedNotesIfEmpty(item.id);
@@ -536,7 +695,7 @@ function myPhotos() {
   const mine = [];
   const others = [];
   (app.photos || []).forEach((p) => {
-    if (p.source === 'upload' || isMyCloudPhoto(p)) mine.push(p);
+    if (p.source === 'upload' || p.source === 'private' || isMyCloudPhoto(p)) mine.push(p);
     else if (p.source === 'cloud') others.push(p);
   });
   return { mine, others };
@@ -582,6 +741,9 @@ async function removePhoto(item) {
   if (item.source === 'cloud') {
     await deleteCloudPhoto(item);
     await refreshCloud();
+  } else if (item.source === 'private') {
+    await deletePrivatePhoto(item);
+    await loadPrivatePhotos();
   } else {
     await deleteUploadedPhoto(item.id);
   }
@@ -679,7 +841,7 @@ $('noteSendBtn').addEventListener('click', async () => {
     renderNoteList(item.id);
     buildMarquee();
     $('noteSavedTip').textContent = getMode() === 'private'
-      ? '已留在我的树上 ✓' : '已公开留在公用树上 ✓';
+      ? '已留在我的树上 ✓' : '已公开留在公共树上 ✓';
     refreshNotePreview(item.id);
   } finally {
     btn.dataset.busy = '0';
@@ -699,30 +861,68 @@ window.addEventListener('keydown', (e) => {
 
 // 4. 放飞许愿星与碎钻烟花
 const wishModal = $('wishModal');
+
+// 右侧愿望带：只滚愿望本身，不显示昵称
+function buildWishMarquee() {
+  const el = $('wishMarquee');
+  const track = $('wishTrack');
+  if (!el || !track) return;
+  const list = loadWishes().filter((w) => w && String(w.text || '').trim());
+  if (!list.length) { el.hidden = true; track.innerHTML = ''; return; }
+  const html = list.map((w) => `<div class="mq-line">★ ${escHtml(String(w.text))}</div>`).join('');
+  el.hidden = false;
+  track.style.animation = 'none';
+  if (list.length <= 10) {                 // 条数不多就静态贴住
+    track.innerHTML = `<div class="marquee-group">${html}</div>`;
+    return;
+  }
+  track.innerHTML = `<div class="marquee-group">${html}</div>`
+    + `<div class="marquee-group" aria-hidden="true">${html}</div>`;
+  void track.offsetWidth;
+  track.style.animation = `marquee-run ${(list.length * 0.6).toFixed(2)}s steps(${list.length}, end) infinite`;
+}
+
+function openWishModal() {
+  renderWishes();
+  wishModal.hidden = false;
+  $('wishInput').focus();
+}
+
 function renderWishes() {
   const list = loadWishes();
   $('wishWall').innerHTML = list.length
     ? list.map((w) => `<div class="wish-item">★ ${w.text.replace(/</g, '&lt;')} <span style="opacity:.5">· ${w.at}</span></div>`).join('')
     : '<div class="wish-item" style="opacity:.55">还没有心愿，写下第一颗许愿星吧</div>';
 }
-$('wishBtn').addEventListener('click', () => { renderWishes(); wishModal.hidden = false; $('wishInput').focus(); });
+$('wishBtn').addEventListener('click', openWishModal);
 $('wishCancelBtn').addEventListener('click', () => { wishModal.hidden = true; });
 wishModal.addEventListener('click', (e) => { if (e.target === wishModal) wishModal.hidden = true; });
 $('wishSendBtn').addEventListener('click', () => {
   const txt = $('wishInput').value.trim();
   if (!txt) {  return; }
   saveWish(txt);
+  buildWishMarquee();
   $('wishInput').value = '';
   wishModal.hidden = true;
   app.launchWishStar();
   
 });
-$('fireworkBtn').addEventListener('click', () => {
+
+// 烟花：一轮三朵，连着炸两轮；偶尔夹一枚从底部升空再炸的流星火箭，第一轮还放一次 HENRY
+let fwRound = 0;
+function fireOneRound(withText) {
+  fwRound++;
+  if (Math.random() < 0.7) app.launchRocket(8 + Math.random() * 5);   // 流星式上升再炸
   app.spawnFirework();
-  setTimeout(() => app.spawnFirework(), 260);
-  setTimeout(() => app.spawnFirework(), 560);
-  
-});
+  setTimeout(() => app.spawnFirework(), 320);
+  setTimeout(() => app.spawnFirework(), 680);
+  if (withText) setTimeout(() => app.triggerTextFirework('HENRY'), 850);
+}
+function triggerFireworks() {
+  fireOneRound(true);
+  setTimeout(() => fireOneRound(false), 2400);
+}
+$('fireworkBtn').addEventListener('click', triggerFireworks);
 
 // 5. 音乐律动（三合一：八音盒 / 联动网易云外放实时收音 / 捕获网页内录音频 / 本地音频）
 let audioCtx = null, analyser = null, audioEl = null, liveStream = null, liveSource = null;
@@ -1081,7 +1281,7 @@ createGestureController({
     onPalmSteer: (delta) => { app.ctrl.targetRotY += delta; },
     onPinchPhoto: nextSequentialPhoto,
     onClosePhoto: closePolaroid,
-    onGatherTree: () => selectShape('tree', '星钻圣诞树'),
+    onGatherTree: () => selectShape('tree', '圣诞树'),
     onScatterNebula: () => selectShape('nebula', '散落星云'),
     onFirework: () => {
       app.spawnFirework();

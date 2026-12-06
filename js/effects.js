@@ -8,6 +8,7 @@ const GEM_SPARK_VERT = `
   attribute float aPhase;
   uniform float uTime;
   uniform float uPixelRatio;
+  uniform vec2 uWhite;
   varying vec3 vColor;
   varying float vLife;
   varying float vTwinkle;
@@ -23,6 +24,7 @@ const GEM_SPARK_VERT = `
 `;
 
 const GEM_SPARK_FRAG = `
+  uniform vec2 uWhite;
   varying vec3 vColor;
   varying float vLife;
   varying float vTwinkle;
@@ -35,34 +37,31 @@ const GEM_SPARK_FRAG = `
     float cH = exp(-abs(uv.y) * 42.0) * exp(-abs(uv.x) * 6.4);
     float cV = exp(-abs(uv.x) * 42.0) * exp(-abs(uv.y) * 6.4);
     float shape = clamp(core + (cH + cV) * (0.58 + 0.52 * vTwinkle), 0.0, 1.0);
-    vec3 col = mix(vColor, vec3(1.0), clamp(core * 0.55 + vTwinkle * 0.22, 0.0, 0.92));
+    vec3 col = mix(vColor, vec3(1.0), clamp(core * uWhite.x + vTwinkle * uWhite.y, 0.0, 0.92));
     gl_FragColor = vec4(col, shape * pow(vLife, 0.72));
   }
 `;
 
-// 四套主题通用的五颜六色高定三层碎钻烟花色盘（丰满绚丽、层次分明）
-const RAINBOW_FIREWORKS = [
+// 银白 + 祖母绿 双色系烟花色盘（随机取一套，每朵都不一样）
+const FIREWORK_PALETTES = [
+  // 银白为主、边缘泛祖母绿
   {
-    outer: ['#ff5c9d', '#ffae52', '#ffe875', '#68f5d0', '#5ec8ff', '#c285ff'],
-    mid: ['#ff9ed4', '#ffd978', '#87e8ff', '#d4a6ff'],
-    core: ['#ffffff', '#fff2bd', '#ffd1eb'],
+    outer: ['#ffffff', '#f6fffb', '#dcfff0', '#a6f3d4', '#63e4b2'],
+    mid: ['#ffffff', '#eafff8', '#93f2cc', '#4fe0a8'],
+    core: ['#ffffff', '#fcfffe', '#dcffe9'],
   },
+  // 祖母绿为主、顶端洒银白
   {
-    outer: ['#5ec8ff', '#c285ff', '#ff64a8', '#ffbb5c', '#73ffd6'],
-    mid: ['#ffe875', '#ff99cc', '#82d4ff', '#b5f5ec'],
-    core: ['#ffffff', '#ffe6a8', '#d9f4ff'],
-  },
-  {
-    outer: ['#ff70a6', '#ffd166', '#6cf5c2', '#6ea8ff', '#d58cff', '#ff9770'],
-    mid: ['#fff099', '#ffaad5', '#96e6ff', '#c8b6ff'],
-    core: ['#ffffff', '#fff7d1', '#ffd6f0'],
+    outer: ['#38e29a', '#5cf0b4', '#8ef8d0', '#e8fff6', '#ffffff'],
+    mid: ['#ffffff', '#7cf0bd', '#3fdb95'],
+    core: ['#ffffff', '#eafff7', '#baffdd'],
   },
 ];
 
 // 右滑「地起极光星潮升空」梦幻极光流光色盘
 const AURORA_COLORS = ['#6ef7d8', '#68c8ff', '#b99cff', '#ff9ed8', '#e8f9ff', '#ffffff'];
 
-function createSparkPool(parent, maxCount, dpr) {
+function createSparkPool(parent, maxCount, dpr, whiteA = 0.55, whiteB = 0.22) {
   const pos = new Float32Array(maxCount * 3);
   const vel = new Float32Array(maxCount * 3);
   const col = new Float32Array(maxCount * 3);
@@ -81,7 +80,7 @@ function createSparkPool(parent, maxCount, dpr) {
 
   const mat = new THREE.ShaderMaterial({
     vertexShader: GEM_SPARK_VERT, fragmentShader: GEM_SPARK_FRAG,
-    uniforms: { uTime: { value: 0 }, uPixelRatio: { value: dpr } },
+    uniforms: { uTime: { value: 0 }, uPixelRatio: { value: dpr }, uWhite: { value: new THREE.Vector2(whiteA, whiteB) } },
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, vertexColors: true,
   });
   parent.add(new THREE.Points(geo, mat));
@@ -210,50 +209,164 @@ export function createStarEffects(root, scene, starTex) {
     streams.forEach((st) => { if (!st.active) respawnStream(st, true); });
   }
 
-  // 4. 超大丰满层层叠叠「五颜六色三层高定碎钻牡丹烟花」（520 颗/朵，画面左右高空盛大绽放，4 主题通用）
-  const fwPool = createSparkPool(scene, 7200, dpr);
-  let fwSideToggle = -1;
+  // 4. 银白 + 祖母绿 双层碎钻烟花（绕树一圈随机绽放，含树后方与高空，大小不一）
+  const fwPool = createSparkPool(scene, 9000, dpr, 0.2, 0.05);
 
   function spawnFirework(customOrigin) {
-    let o = customOrigin;
-    if (!o) {
-      fwSideToggle = -fwSideToggle;
-      const sideX = fwSideToggle * (10.2 + Math.random() * 6.2);
-      o = new THREE.Vector3(sideX, 4.6 + Math.random() * 7.0, -4.5 + Math.random() * 5.5);
-    }
-    const pal = RAINBOW_FIREWORKS[Math.floor(Math.random() * RAINBOW_FIREWORKS.length)];
+    // 位置：全屏均匀分布（含树后、树下、上方与两侧）
+    const o = customOrigin || new THREE.Vector3(
+      (Math.random() - 0.5) * 26,
+      -3.5 + Math.random() * 15.5,
+      -9.5 + Math.random() * 14
+    );
 
-    // 第一层：超大丰满五彩外牡丹花冠（240 颗，高初速大半径 + 漫长绚丽拖坠）
-    for (let i = 0; i < 240; i++) {
+    const emerald = ['#12b46f', '#1ecb80', '#2fe098', '#45eeae'];
+    const silver = ['#ffffff', '#f1fffa', '#d2ffe9'];
+    const s = 0.5 + Math.random() * 1.15;    // 每朵大小不一
+    const d = 0.62 + Math.random() * 0.5;    // 密度也明显不同
+    const lifeMul = 0.5 + Math.random() * 1.15;   // 整朵寿命：有的短促、有的慢慢飘散
+    // 有快有慢：14% 是一闪就没的亮片
+    const dur = (base) => base * lifeMul * (Math.random() < 0.14 ? 0.26 : 1);
+
+    // 第一层：祖母绿外壳（少量银白点缀，拉得开，不糊成团）
+    const n1 = Math.round(170 * d);
+    for (let i = 0; i < n1; i++) {
       const u = Math.random() * Math.PI * 2, v = Math.acos(2 * Math.random() - 1);
-      const sp = 6.6 + Math.random() * 4.2;
-      const col = pal.outer[Math.floor((u / (Math.PI * 2)) * pal.outer.length) % pal.outer.length];
+      const sp = (8.4 + Math.random() * 5.0) * s;
+      const col = (Math.random() < 0.18 ? silver : emerald)[Math.floor(Math.random() * 3)];
       fwPool.spawnOne(
         o.x, o.y, o.z,
-        Math.sin(v) * Math.cos(u) * sp, Math.cos(v) * sp + 1.4, Math.sin(v) * Math.sin(u) * sp,
-        col, 4.4 + Math.random() * 5.4, 2.05 + Math.random() * 1.05
+        Math.sin(v) * Math.cos(u) * sp, Math.cos(v) * sp * 0.92 + 1.1, Math.sin(v) * Math.sin(u) * sp,
+        col, (2.2 + Math.random() * 2.8) * (0.7 + 0.6 * s), dur((4.6 + Math.random() * 5.8) * (0.7 + 0.5 * s))
       );
     }
-    // 第二层：饱满撞色中花冠（170 颗，层层叠叠立体层次）
-    for (let i = 0; i < 170; i++) {
+    // 第二层：银白中层（掺祖母绿）
+    const n2 = Math.round(88 * d);
+    for (let i = 0; i < n2; i++) {
       const u = Math.random() * Math.PI * 2, v = Math.acos(2 * Math.random() - 1);
-      const sp = 3.8 + Math.random() * 2.8;
+      const sp = (4.2 + Math.random() * 3.1) * s;
+      const col = (Math.random() < 0.32 ? emerald : silver)[Math.floor(Math.random() * 3)];
       fwPool.spawnOne(
         o.x, o.y, o.z,
-        Math.sin(v) * Math.cos(u) * sp, Math.cos(v) * sp + 0.9, Math.sin(v) * Math.sin(u) * sp,
-        pal.mid[i % pal.mid.length], 3.8 + Math.random() * 4.4, 1.65 + Math.random() * 0.85
+        Math.sin(v) * Math.cos(u) * sp, Math.cos(v) * sp * 0.95 + 0.7, Math.sin(v) * Math.sin(u) * sp,
+        col, (2.0 + Math.random() * 2.4) * (0.7 + 0.55 * s), dur((3.8 + Math.random() * 4.6) * (0.75 + 0.45 * s))
       );
     }
-    // 第三层：密镶璀璨星钻花心 + 细碎流苏星花（110 颗）
-    for (let i = 0; i < 110; i++) {
+    // 第三层：亮白星芯 + 几缕细流苏
+    const n3 = Math.round(46 * d);
+    for (let i = 0; i < n3; i++) {
       const u = Math.random() * Math.PI * 2, v = Math.acos(2 * Math.random() - 1);
-      const sp = 1.4 + Math.random() * 2.2;
+      const sp = (1.1 + Math.random() * 1.9) * s;
       fwPool.spawnOne(
         o.x, o.y, o.z,
-        Math.sin(v) * Math.cos(u) * sp, Math.cos(v) * sp + 0.5, Math.sin(v) * Math.sin(u) * sp,
-        pal.core[i % pal.core.length], 3.2 + Math.random() * 4.2, 1.35 + Math.random() * 0.8
+        Math.sin(v) * Math.cos(u) * sp, Math.cos(v) * sp + 0.3, Math.sin(v) * Math.sin(u) * sp,
+        Math.random() < 0.8 ? '#ffffff' : '#c8ffe6',
+        (1.8 + Math.random() * 2.2) * (0.8 + 0.4 * s), dur((3.2 + Math.random() * 3.6))
       );
     }
+  }
+
+  // 4b. 流星火箭：从底部升空、拖尾，到高处再炸开
+  const rockets = [];
+  const ROCKET_COLORS = ['#ffffff', '#d8fff0', '#2fe098'];
+
+  function launchRocket(targetY) {
+    rockets.push({
+      x: (Math.random() - 0.5) * 16,
+      y: TREE_BASE_Y + 0.25,
+      z: -8 + Math.random() * 12,
+      vy: 12 + Math.random() * 6,
+      targetY: targetY || (7.5 + Math.random() * 5.5),
+    });
+  }
+
+  // 4c. 文字烟花：粒子从中心飞成「HENRY」，亮一会儿再炸开
+  const TEXT_COLORS = ['#ffffff', '#eafff6', '#2fe098', '#18c47c'];
+  let textFW = null;
+
+  function sampleTextPoints(str) {
+    const W = 512, H = 150;
+    const cv = document.createElement('canvas');
+    cv.width = W; cv.height = H;
+    const ctx = cv.getContext('2d');
+    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 118px Arial, Helvetica, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(str, W / 2, H / 2 + 4);
+    const data = ctx.getImageData(0, 0, W, H).data;
+    const pts = [];
+    const step = 4;
+    for (let y = 0; y < H; y += step) {
+      for (let x = 0; x < W; x += step) {
+        if (data[(y * W + x) * 4] > 150 && Math.random() < 0.85) pts.push([x / W - 0.5, -(y / H - 0.5)]);
+      }
+    }
+    return pts;
+  }
+
+  function triggerTextFirework(str = 'HENRY') {
+    // 疏朗的两层：细点铺字形 + 少量大星芒
+    const dense = sampleTextPoints(str);
+    if (!dense.length) return;
+    const sparse = dense.filter(() => Math.random() < 0.09);
+
+    const cw = 11.0, ch = cw * (150 / 512);
+    const cx = 0, cy = 12.35, cz = 3.5;
+
+    const buildLayer = (list, size, colors) => {
+      const n = list.length;
+      const target = new Float32Array(n * 3);
+      const from = new Float32Array(n * 3);
+      const pos = new Float32Array(n * 3);
+      const vel = new Float32Array(n * 3);
+      const col = new Float32Array(n * 3);
+      const c = new THREE.Color();
+      for (let i = 0; i < n; i++) {
+        target[i * 3] = cx + list[i][0] * cw + (Math.random() - 0.5) * 0.12;
+        target[i * 3 + 1] = cy + list[i][1] * ch + (Math.random() - 0.5) * 0.12;
+        target[i * 3 + 2] = cz + (Math.random() - 0.5) * 0.5;
+        // 起点：从字外一圈慢慢聚拢过来（不是从同一个点喷出）
+        const a = Math.random() * Math.PI * 2;
+        const rr = 3.5 + Math.random() * 6.5;
+        from[i * 3] = target[i * 3] + Math.cos(a) * rr;
+        from[i * 3 + 1] = target[i * 3 + 1] + Math.sin(a) * rr * 0.6;
+        from[i * 3 + 2] = target[i * 3 + 2] + (Math.random() - 0.5) * 4;
+        pos[i * 3] = from[i * 3]; pos[i * 3 + 1] = from[i * 3 + 1]; pos[i * 3 + 2] = from[i * 3 + 2];
+        // 消散时各自的漂移方向与速度
+        vel[i * 3] = Math.cos(a) * (0.15 + Math.random() * 0.5);
+        vel[i * 3 + 1] = Math.sin(a) * (0.1 + Math.random() * 0.35) - 0.12;
+        vel[i * 3 + 2] = (Math.random() - 0.5) * 0.4;
+        c.set(colors[Math.floor(Math.random() * colors.length)]);
+        col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b;
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      const mat = new THREE.PointsMaterial({
+        size, map: starTex, vertexColors: true, transparent: true,
+        blending: THREE.AdditiveBlending, depthWrite: false, sizeAttenuation: true,
+        opacity: 0,
+      });
+      const points = new THREE.Points(geo, mat);
+      points.frustumCulled = false;
+      return { n, geo, mat, points, target, from, vel };
+    };
+
+    const layers = [
+      buildLayer(dense, 0.5, ['#ffffff', '#f0fff8', '#d8ffe9', '#c8ffe0']),
+      buildLayer(sparse, 1.3, ['#ffffff', '#ffffff', '#eafff4']),
+    ];
+
+    if (textFW) {
+      scene.remove(textFW.group);
+      textFW.layers.forEach((l) => { l.geo.dispose(); l.mat.dispose(); });
+    }
+    const group = new THREE.Group();
+    layers.forEach((l) => group.add(l.points));
+    scene.add(group);
+    textFW = { group, layers, cx, cy, cz, t: 0, fired: false };
   }
 
   // 5. 许愿流星
@@ -273,6 +386,51 @@ export function createStarEffects(root, scene, starTex) {
     rainPool.step(dt, elapsed, 0.55, 0.968);
     fwPool.step(dt, elapsed, 2.45, 0.962);
 
+    // 火箭上升 + 尾迹，到点炸开
+    for (let i = rockets.length - 1; i >= 0; i--) {
+      const r = rockets[i];
+      r.y += r.vy * dt;
+      fwPool.spawnOne(
+        r.x + (Math.random() - 0.5) * 0.18, r.y, r.z + (Math.random() - 0.5) * 0.18,
+        (Math.random() - 0.5) * 0.5, -1.4 + Math.random() * 0.9, (Math.random() - 0.5) * 0.5,
+        ROCKET_COLORS[Math.floor(Math.random() * ROCKET_COLORS.length)],
+        1.5 + Math.random() * 1.7, 0.42 + Math.random() * 0.35
+      );
+      if (r.y >= r.targetY) {
+        spawnFirework(new THREE.Vector3(r.x, r.y, r.z));
+        rockets.splice(i, 1);
+      }
+    }
+
+    // 文字烟花：从四周慢慢聚拢成形 → 悬停 → 慢慢散开淡去
+    if (textFW) {
+      const T = textFW;
+      T.t += dt;
+      const GROW = 2.2, HOLD = 5.6, FADE = 8.2;   // 慢慢聚拢 2.2s，清晰停留到 5.6s，再慢慢散掉
+      const grow = Math.min(1, T.t / GROW);
+      const e = 1 - Math.pow(1 - grow, 3);
+      // 消散：从 HOLD 之后逐渐加速向外飘 + 整体变淡
+      const disperse = Math.max(0, T.t - HOLD);
+      const opa = T.t < HOLD ? Math.min(1, T.t / 0.9) : Math.max(0, 1 - disperse / (FADE - HOLD));
+      for (const L of T.layers) {
+        const arr = L.geo.attributes.position.array;
+        L.mat.opacity = opa;
+        for (let i = 0; i < L.n; i++) {
+          const i3 = i * 3;
+          const wob = Math.sin(elapsed * 1.7 + i) * 0.06;
+          arr[i3] = L.from[i3] + (L.target[i3] - L.from[i3]) * e + L.vel[i3] * disperse * disperse * 0.55 + wob;
+          arr[i3 + 1] = L.from[i3 + 1] + (L.target[i3 + 1] - L.from[i3 + 1]) * e + L.vel[i3 + 1] * disperse * disperse * 0.55 - disperse * 0.12;
+          arr[i3 + 2] = L.from[i3 + 2] + (L.target[i3 + 2] - L.from[i3 + 2]) * e + L.vel[i3 + 2] * disperse * disperse * 0.4;
+        }
+        L.geo.attributes.position.needsUpdate = true;
+      }
+      if (T.t > FADE) {
+        scene.remove(T.group);
+        T.layers.forEach((l) => { l.geo.dispose(); l.mat.dispose(); });
+        textFW = null;
+      }
+    }
+
     // 推动天降碎钻银河流星雨
     if (rainRemaining > 0) rainRemaining = Math.max(0, rainRemaining - dt);
     const rainColors = THEMES[activeThemeKey].treeColors;
@@ -282,15 +440,20 @@ export function createStarEffects(root, scene, starTex) {
       if (m.wait > 0) { m.wait -= dt; continue; }
       const px = m.x, py = m.y, pz = m.z;
       m.x += m.vx * dt; m.y += m.vy * dt;
-      rainPool.spawnOne(m.x, m.y, m.z, m.vx * 0.08, m.vy * 0.08, 0, '#ffffff', 7.6, 0.16);
-      for (let s = 0; s < 4; s++) {
-        const f = s / 4;
+      // 头部：更亮更实的一点白光
+      rainPool.spawnOne(m.x, m.y, m.z, m.vx * 0.08, m.vy * 0.08, 0, '#ffffff', 6.4, 0.14);
+      // 拖尾：沿本帧位移铺开，头白尾彩、头粗尾细，越靠尾抖得越松，成一条会化开的星沙线
+      const dx = m.x - px, dy = m.y - py, dz = m.z - pz;
+      for (let s = 0; s < 7; s++) {
+        const f = 0.9 - s * 0.13;
+        const wob = (0.08 + (1 - f) * 0.52) * (0.55 + Math.random() * 0.9);
+        const tint = s === 0 ? '#ffffff' : rainColors[(s + i) % rainColors.length];
         rainPool.spawnOne(
-          px + (m.x - px) * f + (Math.random() - 0.5) * 0.14,
-          py + (m.y - py) * f + (Math.random() - 0.5) * 0.14,
-          pz + (Math.random() - 0.5) * 0.14,
-          (Math.random() - 0.5) * 0.9, 0.25 + Math.random() * 0.5, (Math.random() - 0.5) * 0.9,
-          rainColors[Math.floor(Math.random() * rainColors.length)], 1.7 + Math.random() * 3.1, 0.7 + Math.random() * 0.85
+          px + dx * f + (Math.random() - 0.5) * wob,
+          py + dy * f + (Math.random() - 0.5) * wob,
+          pz + dz * f + (Math.random() - 0.5) * wob,
+          (Math.random() - 0.5) * 0.55, 0.12 + Math.random() * 0.35, (Math.random() - 0.5) * 0.55,
+          tint, 0.85 + f * 3.7, 0.42 + (1 - f) * 0.55
         );
       }
       if (m.y <= TREE_BASE_Y) {
@@ -356,6 +519,7 @@ export function createStarEffects(root, scene, starTex) {
   return {
     resetTrail, updateLeadStar, emitSparkBurst,
     triggerDiamondRain, triggerAuroraRise, spawnFirework, launchWishStar,
+    launchRocket, triggerTextFirework,
     updateTransients, setEffectTheme,
   };
 }

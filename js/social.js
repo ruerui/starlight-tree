@@ -77,10 +77,10 @@ export function getTreeLabel() {
 }
 
 // —— 照片可见性 ——
-// 公用树 = 库存示例照 + 本机上传 + 云端的照片；私人树 = 只显示自己上传的
+// 公共树 = 库存示例照 + 公共的本机上传 + 云端的公共照片；私人树 = 只显示自己私密挂的照片
 export function filterPhotos(list) {
-  if (getMode() === 'private') return list.filter((p) => p.source === 'upload');
-  return list;
+  if (getMode() === 'private') return list.filter((p) => p.scope === 'private');
+  return list.filter((p) => p.scope !== 'private');
 }
 
 // —— 照片背面留言 ——

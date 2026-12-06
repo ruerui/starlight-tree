@@ -332,14 +332,32 @@ export function buildTreeSandPositions(count) {
       ring[i3 + 2] = thick * Math.sin(tilt) + rz * Math.cos(tilt);
     }
 
-    // 3. 银河漩涡：四悬臂星系
+    // 3. 银河漩涡：四悬臂星系 + 臂间弥散（只有悬臂会显得太硬，空隙里要有散沙）
     const arm = i % 4;
-    const radG = 0.6 + Math.pow(Math.random(), 0.72) * 11.2;
-    const spin = radG * 0.58 + (arm * Math.PI) / 2;
-    const sc = 0.3 + radG * 0.12;
-    galaxy[i3] = Math.cos(spin) * radG + (Math.random() - 0.5) * sc;
-    galaxy[i3 + 1] = (Math.random() - 0.5) * (1.7 * Math.exp(-radG * 0.22) + 0.28) + 1.5;
-    galaxy[i3 + 2] = Math.sin(spin) * radG + (Math.random() - 0.5) * sc;
+    if (Math.random() < 0.3) {
+      // 臂间弥散：角度完全自由，半径偏外，颗粒更小更暗，把空隙填出星云感
+      const radH = 0.9 + Math.pow(Math.random(), 0.55) * 11.4;
+      const angH = Math.random() * Math.PI * 2;
+      const jitH = 0.5 + radH * 0.15;
+      galaxy[i3] = Math.cos(angH) * radH + (Math.random() - 0.5) * jitH;
+      const thickH = 1.2 * Math.exp(-radH * 0.2) + 0.22;
+      galaxy[i3 + 1] = ((Math.random() + Math.random() + Math.random()) / 3 - 0.5) * 2 * thickH + 1.5;
+      galaxy[i3 + 2] = Math.sin(angH) * radH + (Math.random() - 0.5) * jitH;
+      if (isAccent[i] > 0.7) isAccent[i] = 0.15;
+    } else {
+      const radG = 0.55 + Math.pow(Math.random(), 0.72) * 11.2;
+      // 四条臂各自起点错开一点，别像刻度尺一样等分
+      const armTwist = (arm * Math.PI) / 2 + (arm % 2 === 0 ? 0.17 : -0.14);
+      // 越往外角向抖动越大：臂是一条有厚度的带，而不是一根数学曲线
+      const spread = (Math.random() - 0.5) * (0.05 + radG * 0.075);
+      const spin = radG * 0.58 + armTwist + spread;
+      const sc = 0.22 + radG * 0.1;
+      const rr = radG + (Math.random() - 0.5) * sc * 0.8;
+      galaxy[i3] = Math.cos(spin) * rr + (Math.random() - 0.5) * sc * 0.5;
+      const thickG = 1.65 * Math.exp(-radG * 0.22) + 0.3;
+      galaxy[i3 + 1] = ((Math.random() + Math.random() + Math.random()) / 3 - 0.5) * 2 * thickG + 1.5;
+      galaxy[i3 + 2] = Math.sin(spin) * rr + (Math.random() - 0.5) * sc * 0.5;
+    }
 
     // 4. 散落星云：悬浮璀璨穹顶
     const uN = Math.random() * Math.PI * 2;
