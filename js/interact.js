@@ -1153,7 +1153,7 @@ function playBoxNote() {
 }
 
 // 八音盒曲目：① 星钻圣诞树（原曲改编） ② 新上传曲目
-let boxTrack = 1;
+let boxTrack = 2;   // 打开默认放曲目 ②
 const boxCache = {};
 
 function ensureAnalyser() {
@@ -1212,10 +1212,12 @@ $('musicBtn').addEventListener('click', async () => {
   if (audioMode === 'box' || audioMode === 'file') {
     stopAllAudio();
     markBoxUI(boxTrack, false);
+    try { localStorage.setItem('rui_tree_music_off', '1'); } catch {}
     return;
   }
   await ensureAudioCtx();
   stopAllAudio();
+  try { localStorage.removeItem('rui_tree_music_off'); } catch {}
   if (audioEl) {
     audioMode = 'file';
     await audioEl.play();
@@ -1227,6 +1229,19 @@ $('musicBtn').addEventListener('click', async () => {
   }
 });
 
+// 打开页面后第一次点/摸屏幕就自动放默认曲目 ②（浏览器不允许无交互就出声）
+let autoMusicTried = false;
+function autoStartMusic() {
+  if (autoMusicTried) return;
+  autoMusicTried = true;
+  if (audioMode === 'box' || audioMode === 'file') return;
+  let off = '';
+  try { off = localStorage.getItem('rui_tree_music_off') || ''; } catch {}
+  if (off === '1') return;
+  ensureAudioCtx().then(() => startBox(boxTrack)).catch(() => {});
+}
+window.addEventListener('pointerdown', autoStartMusic, { once: true });
+window.addEventListener('touchstart', autoStartMusic, { once: true, passive: true });
 const boxTrackGroupEl = $('boxTrackGroup');
 if (boxTrackGroupEl) {
   boxTrackGroupEl.addEventListener('click', (e) => {
