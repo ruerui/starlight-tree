@@ -431,6 +431,7 @@ let dragging = false, moved = false, lastX = 0, lastY = 0, lastMoveT = 0, spinVe
 container.addEventListener('pointerdown', (e) => {
   dragging = true; moved = false; lastX = e.clientX; lastY = e.clientY;
   lastMoveT = performance.now(); spinVel = 0;   // 上手即接管，停掉余速
+  app.ctrl.dragging = true; app.ctrl.lastTurnAt = performance.now();
   try { container.setPointerCapture(e.pointerId); } catch {}
 });
 window.addEventListener('pointermove', (e) => {
@@ -447,11 +448,16 @@ window.addEventListener('pointermove', (e) => {
   const v = follow / (dtm / 1000);
   spinVel = Math.max(-16, Math.min(16, spinVel * 0.55 + v * 0.45));
   lastX = e.clientX; lastY = e.clientY;
+  app.ctrl.lastTurnAt = now;
 });
 window.addEventListener('pointerup', (e) => {
   if (dragging && !moved) app.hitTestPhoto(e.clientX, e.clientY);
   dragging = false;
+  app.ctrl.dragging = false; app.ctrl.lastTurnAt = performance.now();
   if (performance.now() - lastMoveT > 90) spinVel = 0;   // 松手前停过就别再甩
+});
+window.addEventListener('pointercancel', () => {
+  dragging = false; app.ctrl.dragging = false; app.ctrl.lastTurnAt = performance.now();
 });
 // 松手后的余速：指数衰减，慢慢回落到原本的自转速度
 let lastGlideT = performance.now();
@@ -461,6 +467,8 @@ let lastGlideT = performance.now();
   const dt = Math.min(0.05, (now - lastGlideT) / 1000);
   lastGlideT = now;
   if (dragging) return;
+  // 角色形态停手一会儿就把余速快速吃掉，不然会和回正互相拽
+  if (app.ctrl.character && now - (app.ctrl.lastTurnAt || 0) > 1500) spinVel *= Math.exp(-8 * dt);
   if (Math.abs(spinVel) > 0.003) {
     app.ctrl.targetRotY += spinVel * dt;
     spinVel *= Math.exp(-1.15 * dt);   // 约 2 秒衰减到 1/10，手感像有阻尼的转盘
