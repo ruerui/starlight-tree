@@ -59,8 +59,27 @@ function wrapCols(s, n) {
   return out.length ? out : [''];
 }
 
+// —— 留言板块（上方滚动留言带）可以整块藏起来，开关记在本机 ——
+const NOTES_HIDE_KEY = 'rui_tree_notes_hidden_v1';
+function notesHidden() {
+  try { return localStorage.getItem(NOTES_HIDE_KEY) === '1'; } catch { return false; }
+}
+function markNotesToggle() {
+  const b = $('hideNotesBtn');
+  if (!b) return;
+  const on = notesHidden();
+  b.textContent = `💬 隐藏留言板块：${on ? '开' : '关'}`;
+  b.classList.toggle('active', on);
+}
+
 function buildMarquee() {
   if (!marqueeEl || !marqueeTrack) return;
+  if (notesHidden()) {                        // 藏起来了就彻底不生成，省得每 12 秒又冒出来
+    marqueeEl.hidden = true;
+    marqueeTrack.innerHTML = '';
+    mqSig = '';
+    return;
+  }
   const photos = app.photos || [];
   const rows = [];
   photos.forEach((p) => {
@@ -311,6 +330,20 @@ $('hideNameBtn').addEventListener('click', () => {
   refreshTreeLabel();
   
 });
+
+if ($('hideNotesBtn')) {
+  $('hideNotesBtn').addEventListener('click', () => {
+    let now = true;
+    try {
+      now = !notesHidden();
+      localStorage.setItem(NOTES_HIDE_KEY, now ? '1' : '0');
+    } catch {}
+    markNotesToggle();
+    buildMarquee();
+    showToast(now ? '留言板块收起来了 ✦' : '留言板块回来了 ✦');
+  });
+}
+markNotesToggle();
 
 refreshTreeLabel();
 if ($('nickInput')) $('nickInput').value = lastNick() || '';
