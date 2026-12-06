@@ -61,15 +61,26 @@ function wrapCols(s, n) {
 
 // —— 留言板块（上方滚动留言带）可以整块藏起来，开关记在本机 ——
 const NOTES_HIDE_KEY = 'rui_tree_notes_hidden_v1';
+const WISH_HIDE_KEY = 'rui_tree_wish_hidden_v1';
 function notesHidden() {
   try { return localStorage.getItem(NOTES_HIDE_KEY) === '1'; } catch { return false; }
 }
+function wishHidden() {
+  try { return localStorage.getItem(WISH_HIDE_KEY) === '1'; } catch { return false; }
+}
 function markNotesToggle() {
   const b = $('hideNotesBtn');
-  if (!b) return;
-  const on = notesHidden();
-  b.textContent = `💬 隐藏留言板块：${on ? '开' : '关'}`;
-  b.classList.toggle('active', on);
+  if (b) {
+    const on = notesHidden();
+    b.textContent = `💬 隐藏留言板块：${on ? '开' : '关'}`;
+    b.classList.toggle('active', on);
+  }
+  const w = $('hideWishBtn');
+  if (w) {
+    const on2 = wishHidden();
+    w.textContent = `★ 隐藏许愿内容：${on2 ? '开' : '关'}`;
+    w.classList.toggle('active', on2);
+  }
 }
 
 function buildMarquee() {
@@ -341,6 +352,18 @@ if ($('hideNotesBtn')) {
     markNotesToggle();
     buildMarquee();
     showToast(now ? '留言板块收起来了 ✦' : '留言板块回来了 ✦');
+  });
+}
+if ($('hideWishBtn')) {
+  $('hideWishBtn').addEventListener('click', () => {
+    let now = true;
+    try {
+      now = !wishHidden();
+      localStorage.setItem(WISH_HIDE_KEY, now ? '1' : '0');
+    } catch {}
+    markNotesToggle();
+    buildWishMarquee();
+    showToast(now ? '许愿内容收起来了 ✦' : '许愿内容回来了 ✦');
   });
 }
 markNotesToggle();
@@ -971,6 +994,12 @@ function buildWishMarquee() {
   const el = $('wishMarquee');
   const track = $('wishTrack');
   if (!el || !track) return;
+  if (wishHidden()) {                       // 许愿内容整块藏起来
+    el.hidden = true;
+    track.style.animation = 'none';
+    track.innerHTML = '';
+    return;
+  }
   const list = loadWishes().filter((w) => w && String(w.text || '').trim());
   if (!list.length) { el.hidden = true; track.innerHTML = ''; return; }
   const html = list.map((w) => `<div class="mq-line">★ ${escHtml(String(w.text))}</div>`).join('');
