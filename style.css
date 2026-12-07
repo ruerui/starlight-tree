@@ -349,7 +349,10 @@ html, body {
 .ghost-btn { background: transparent; color: var(--text-sub); }
 .primary-btn { background: linear-gradient(135deg, #c9ebff, #eef8ff); color: #0b182e; font-weight: 600; border-color: transparent; }
 .wish-wall { margin-top: 14px; max-height: 120px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
-.wish-item { font-size: 12px; color: rgba(235, 245, 255, 0.85); padding: 6px 10px; border-radius: 8px; background: rgba(255, 255, 255, 0.05); }
+.wish-item { font-size: 12px; color: rgba(235, 245, 255, 0.85); padding: 6px 10px; border-radius: 8px; background: rgba(255, 255, 255, 0.05); display: flex; align-items: flex-start; gap: 8px; }
+.wish-text { flex: 1 1 auto; min-width: 0; }
+.wish-del { flex: none; border: 0; background: transparent; color: rgba(255, 143, 163, 0.8); font-size: 12px; line-height: 1; padding: 2px 3px; cursor: pointer; border-radius: 4px; }
+.wish-del:hover { color: #ff8fa3; background: rgba(255, 143, 163, 0.12); }
 
 /* 高定满钻雪花相框 + 通透星海遮罩 + 360° 旋飞显隐过渡 */
 .photo-mask {

@@ -297,6 +297,32 @@ export async function deleteCloudWish(wishId) {
   return true;
 }
 
+// 管理员删许愿：只有 ?admin=1 的链接、输对口令才删得动
+export async function deleteCloudWishAsAdmin(wishId) {
+  if (!cloudReady || !wishId) return false;
+  let pass = savedAdminPass();
+  if (!pass) {
+    pass = (window.prompt('输入管理员口令（只有管理员能删许愿）') || '').trim();
+    if (!pass) return false;
+  }
+  const res = await fetch(`${BASE}/rest/v1/rpc/admin_delete_wish`, {
+    method: 'POST',
+    headers: hdr({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ p_pass: pass, p_id: String(wishId) }),
+  });
+  if (res.status === 400 || res.status === 404) {
+    saveAdminPass('');
+    throw new Error('口令不对或权限没开，再试一次');
+  }
+  if (!res.ok) throw new Error(`删除失败 ${res.status}`);
+  saveAdminPass(pass);
+  const rows = await res.json().catch(() => 0);
+  const n = Array.isArray(rows) ? Number(rows[0]) : Number(rows);
+  if (!n) throw new Error('没删掉，这条可能已经被移除了');
+  wishList = wishList.filter((w) => w.id !== String(wishId));
+  return true;
+}
+
 // —— 管理员模式：只有带 ?admin 的链接才显示"谁都能删"，平时只能删自己挂的 ——
 export const ADMIN_MODE = (() => {
   try {

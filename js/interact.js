@@ -2,19 +2,19 @@
 import { createStarlightScene } from './scene.js';
 import { createGestureController } from './gestures.js';
 import { loadPhotoNotes, savePhotoNote, loadWishes, saveWish } from './config.js';
-import { loadAllPhotos, saveUploadedFiles, clearUploadedPhotos, deleteUploadedPhoto } from './photoStore.js?v=388';
+import { loadAllPhotos, saveUploadedFiles, clearUploadedPhotos, deleteUploadedPhoto } from './photoStore.js?v=389';
 import {
   cloudReady, refreshCloud, uploadCloudPhotos, deleteCloudPhoto, isMyCloudPhoto,
   loadPrivatePhotos, uploadPrivatePhotos, deletePrivatePhoto, ADMIN_MODE,
-  cloudWishes, postCloudWish,
-} from './cloud.js?v=388';
+  cloudWishes, postCloudWish, deleteCloudWishAsAdmin,
+} from './cloud.js?v=389';
 import {
   authReady, currentUser, userEmail, displayName, nextAccount, signIn, signUp, signOut, refreshSession, accountTaken, claimNickname,
 } from './auth.js';
 import {
   getMode, setMode, getTreeProfile, setTreeName, setHideName, getTreeLabel,
   filterPhotos, listNotes, addNote, deleteNote, lastNick, setNick, seedNotesIfEmpty,
-} from './social.js?v=388';
+} from './social.js?v=389';
 
 const $ = (id) => document.getElementById(id);
 const container = $('canvas-container');
@@ -999,7 +999,7 @@ const WISH_MIGRATED_KEY = 'rui_tree_wish_migrated_v1';
 function wishSource() {
   const raw = cloudWishes().length ? cloudWishes() : loadWishes();
   return raw
-    .map((w) => ({ text: String((w && w.text) || '').trim(), at: w && w.at }))
+    .map((w) => ({ id: String((w && w.id) || ''), text: String((w && w.text) || '').trim(), at: w && w.at }))
     .filter((w) => w.text);
 }
 function wishDate(at) {
@@ -1080,10 +1080,33 @@ function renderWishes() {
   $('wishWall').innerHTML = list.length
     ? list.map((w) => {
         const d = wishDate(w.at);
-        return `<div class="wish-item">★ ${escHtml(w.text)}${d ? ` <span style="opacity:.5">· ${d}</span>` : ''}</div>`;
+        // 只有 ?admin=1 打开时才出现删除按钮，普通访客看不到
+        const del = ADMIN_MODE && w.id
+          ? `<button class="wish-del" data-wish="${escHtml(w.id)}" title="删掉这条许愿">✕</button>`
+          : '';
+        return `<div class="wish-item"><span class="wish-text">★ ${escHtml(w.text)}${d ? ` <span style="opacity:.5">· ${d}</span>` : ''}</span>${del}</div>`;
       }).join('')
     : '<div class="wish-item" style="opacity:.55">还没有心愿，写下第一颗许愿星吧</div>';
 }
+
+// 管理员模式：许愿列表里点 ✕ 删任何一条（要口令）
+$('wishWall').addEventListener('click', async (e) => {
+  const btn = e.target.closest && e.target.closest('.wish-del');
+  if (!btn) return;
+  const id = btn.dataset.wish;
+  if (!id || btn.disabled) return;
+  if (!confirm('确定删掉这条许愿吗？删了就找不回来了')) return;
+  btn.disabled = true;
+  try {
+    await deleteCloudWishAsAdmin(id);
+    renderWishes();
+    buildWishMarquee();
+    showToast('已删掉这条许愿 ✦');
+  } catch (err) {
+    btn.disabled = false;
+    showToast((err && err.message) || '没删掉，再试一次');
+  }
+});
 $('wishBtn').addEventListener('click', openWishModal);
 $('wishCancelBtn').addEventListener('click', () => { wishModal.hidden = true; });
 wishModal.addEventListener('click', (e) => { if (e.target === wishModal) wishModal.hidden = true; });
