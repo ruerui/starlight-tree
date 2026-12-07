@@ -64,11 +64,15 @@ export function isMyCloudPhoto(p) {
 let photoList = [];
 let noteMap = {};
 let loadedOnce = false;
+let wishList = [];          // 云端许愿：{ id, owner, text, at }
+let wishLoaded = false;
 
 export function cloudPhotos() { return photoList; }
 export function cloudNoteRows(photoId) { return noteMap[photoId] || []; }
 export function cloudLoaded() { return loadedOnce; }
 export function cloudPhotoCount() { return photoList.length; }
+export function cloudWishes() { return wishList; }
+export function wishCloudLoaded() { return wishLoaded; }
 
 export function appendCloudNote(photoId, row) {
   const key = String(photoId);
@@ -103,9 +107,10 @@ async function fetchPhotoRows() {
 export async function refreshCloud() {
   if (!cloudReady) return false;
   try {
-    const [pRes, nRes] = await Promise.all([
+    const [pRes, nRes, wRes] = await Promise.all([
       fetchPhotoRows(),
       fetch(`${BASE}/rest/v1/tree_notes?select=id,photo_id,nick,body,owner,created_at&order=created_at.asc&limit=1500`, { headers: hdr() }),
+      fetch(`${BASE}/rest/v1/tree_wishes?select=id,body,owner,created_at&order=created_at.asc&limit=2000`, { headers: hdr() }).catch(() => null),
     ]);
     if (!pRes.ok) throw new Error(`photos ${pRes.status}`);
     const rows = await pRes.json();
@@ -128,6 +133,21 @@ export async function refreshCloud() {
       });
     }
     noteMap = next;
+
+    // 许愿表还没建时这一步会 404，不影响照片和留言，先按空列表走
+    if (wRes && wRes.ok) {
+      const wRows = await wRes.json().catch(() => []);
+      wishList = (Array.isArray(wRows) ? wRows : [])
+        .filter((r) => r && String(r.body || '').trim())
+        .map((r) => ({
+          id: String(r.id || ''),
+          owner: String(r.owner || ''),
+          text: String(r.body),
+          at: Date.parse(r.created_at) || 0,
+        }));
+      wishLoaded = true;
+    }
+
     loadedOnce = true;
     return true;
   } catch (err) {
@@ -235,6 +255,46 @@ export async function postCloudNote(photoId, nick, text) {
     text: body,
     at: row ? (Date.parse(row.created_at) || Date.now()) : Date.now(),
   };
+}
+
+// 许愿：写进云端，所有人可见；不带昵称，只存内容和本机随机标识
+export async function postCloudWish(text) {
+  const body = String(text || '').trim().slice(0, 120);
+  if (!body || !cloudReady) return null;
+  const res = await fetch(`${BASE}/rest/v1/tree_wishes`, {
+    method: 'POST',
+    headers: hdr({ 'Content-Type': 'application/json', Prefer: 'return=representation' }),
+    body: JSON.stringify({ body, owner: MY_OWNER }),
+  });
+  if (!res.ok) throw new Error(`许愿写入失败 ${res.status}`);
+  const rows = await res.json().catch(() => []);
+  const row = Array.isArray(rows) ? rows[0] : null;
+  const item = {
+    id: row ? String(row.id || '') : '',
+    owner: MY_OWNER,
+    text: body,
+    at: row ? (Date.parse(row.created_at) || Date.now()) : Date.now(),
+  };
+  wishList = wishList.concat([item]);
+  if (wishList.length > 2000) wishList = wishList.slice(-2000);
+  wishLoaded = true;
+  return item;
+}
+
+// 删掉自己写的许愿（别人的删不动）
+export async function deleteCloudWish(wishId) {
+  if (!cloudReady || !wishId) return false;
+  const res = await fetch(`${BASE}/rest/v1/rpc/own_del_wish`, {
+    method: 'POST',
+    headers: hdr({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ p: MY_OWNER, i: String(wishId) }),
+  });
+  if (!res.ok) return false;
+  const rows = await res.json().catch(() => 0);
+  const n = Array.isArray(rows) ? Number(rows[0]) || 0 : Number(rows) || 0;
+  if (!n) return false;
+  wishList = wishList.filter((w) => w.id !== String(wishId));
+  return true;
 }
 
 // —— 管理员模式：只有带 ?admin 的链接才显示"谁都能删"，平时只能删自己挂的 ——

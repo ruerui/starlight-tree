@@ -2,18 +2,19 @@
 import { createStarlightScene } from './scene.js';
 import { createGestureController } from './gestures.js';
 import { loadPhotoNotes, savePhotoNote, loadWishes, saveWish } from './config.js';
-import { loadAllPhotos, saveUploadedFiles, clearUploadedPhotos, deleteUploadedPhoto } from './photoStore.js';
+import { loadAllPhotos, saveUploadedFiles, clearUploadedPhotos, deleteUploadedPhoto } from './photoStore.js?v=388';
 import {
   cloudReady, refreshCloud, uploadCloudPhotos, deleteCloudPhoto, isMyCloudPhoto,
   loadPrivatePhotos, uploadPrivatePhotos, deletePrivatePhoto, ADMIN_MODE,
-} from './cloud.js?v=369';
+  cloudWishes, postCloudWish,
+} from './cloud.js?v=388';
 import {
   authReady, currentUser, userEmail, displayName, nextAccount, signIn, signUp, signOut, refreshSession, accountTaken, claimNickname,
 } from './auth.js';
 import {
   getMode, setMode, getTreeProfile, setTreeName, setHideName, getTreeLabel,
   filterPhotos, listNotes, addNote, deleteNote, lastNick, setNick, seedNotesIfEmpty,
-} from './social.js';
+} from './social.js?v=388';
 
 const $ = (id) => document.getElementById(id);
 const container = $('canvas-container');
@@ -378,7 +379,11 @@ if ($('nickInput')) $('nickInput').value = lastNick() || '';
     refreshTreeLabel();
   }
   await syncPhotos(true);
-  if (cloudReady && await refreshCloud()) await syncPhotos(true);
+  if (cloudReady && await refreshCloud()) {
+    await syncPhotos(true);
+    await migrateLocalWishes();   // 本机以前写的许愿，第一次上云时搬进去
+    buildWishMarquee();
+  }
   if (currentUser()) {
     await refreshSession();
     if (await loadPrivatePhotos()) await syncPhotos(true);
@@ -989,6 +994,36 @@ window.addEventListener('keydown', (e) => {
 // 4. 放飞许愿星与碎钻烟花
 const wishModal = $('wishModal');
 
+// 许愿数据：云端优先（所有人共享）；云端还没拉到时，先用本机旧数据顶上，不让右侧空着
+const WISH_MIGRATED_KEY = 'rui_tree_wish_migrated_v1';
+function wishSource() {
+  const raw = cloudWishes().length ? cloudWishes() : loadWishes();
+  return raw
+    .map((w) => ({ text: String((w && w.text) || '').trim(), at: w && w.at }))
+    .filter((w) => w.text);
+}
+function wishDate(at) {
+  if (!at) return '';
+  const d = typeof at === 'number' ? new Date(at) : new Date(String(at));
+  return isNaN(d.getTime()) ? '' : d.toLocaleDateString('zh-CN');
+}
+// 本机以前写的许愿，第一次连上云端时搬进去；全部搬成功才清本地，失败下次再试
+async function migrateLocalWishes() {
+  try {
+    if (localStorage.getItem(WISH_MIGRATED_KEY)) return;
+    const local = loadWishes().filter((w) => w && String(w.text || '').trim());
+    if (!local.length) { localStorage.setItem(WISH_MIGRATED_KEY, '1'); return; }
+    let ok = 0;
+    for (const w of local.slice().reverse()) {
+      try { if (await postCloudWish(String(w.text))) ok++; } catch {}
+    }
+    if (ok === local.length) {
+      localStorage.setItem(WISH_MIGRATED_KEY, '1');
+      localStorage.removeItem('xinzuan_wishes_v1');
+    }
+  } catch {}
+}
+
 // 右侧愿望带：只滚愿望本身，不显示昵称
 function buildWishMarquee() {
   const el = $('wishMarquee');
@@ -1000,19 +1035,38 @@ function buildWishMarquee() {
     track.innerHTML = '';
     return;
   }
-  const list = loadWishes().filter((w) => w && String(w.text || '').trim());
+  let list = wishSource();
+  // 本地验收用：?wishdemo=1 时补几条示例愿望，只用于看滚动效果，不写进本地存储
+  if (/[?&]wishdemo=1/.test(location.search)) {
+    const demo = [
+      '希望瑞瑞和大家都天天开心',
+      '第一次和瑞宝见面，那天真的好漂亮，超级幸福',
+      '愿这里一直亮着，一起过好多好多个圣诞',
+    ];
+    const has = new Set(list.map((w) => String(w.text)));
+    demo.forEach((t) => { if (!has.has(t)) list.push({ text: t, at: '' }); });
+  }
   if (!list.length) { el.hidden = true; track.innerHTML = ''; return; }
-  const html = list.map((w) => `<div class="mq-line">★ ${escHtml(String(w.text))}</div>`).join('');
   el.hidden = false;
   track.style.animation = 'none';
-  if (list.length <= 10) {                 // 条数不多就静态贴住
-    track.innerHTML = `<div class="marquee-group">${html}</div>`;
-    return;
-  }
+  // 和图上的留言带同一套滚法：先凑满窗口 20 排（条数少就用空行把每条隔开），
+  // 再整条上移，永远匀速慢慢滚，不会因为只有两三条就定死不动。
+  const VIS_ROWS = MQ_ROWS;
+  const need = Math.max(0, VIS_ROWS - list.length);
+  const padEach = list.length ? Math.floor(need / list.length) : 0;
+  const extra = need - padEach * list.length;
+  const lines = [];
+  list.forEach((w, i) => {
+    lines.push(`<div class="mq-line">★ ${escHtml(String(w.text))}</div>`);
+    const pads = padEach + (i < extra ? 1 : 0);
+    for (let k = 0; k < pads; k++) lines.push('<div class="mq-line" aria-hidden="true">&nbsp;</div>');
+  });
+  const html = lines.join('');
+  const rows = lines.length;
   track.innerHTML = `<div class="marquee-group">${html}</div>`
     + `<div class="marquee-group" aria-hidden="true">${html}</div>`;
   void track.offsetWidth;
-  track.style.animation = `marquee-run ${(list.length * 0.6).toFixed(2)}s steps(${list.length}, end) infinite`;
+  track.style.animation = `marquee-run ${(rows * 0.6).toFixed(2)}s steps(${rows}, end) infinite`;
 }
 
 function openWishModal() {
@@ -1022,23 +1076,41 @@ function openWishModal() {
 }
 
 function renderWishes() {
-  const list = loadWishes();
+  const list = wishSource().slice().reverse();   // 最新的排在最上面
   $('wishWall').innerHTML = list.length
-    ? list.map((w) => `<div class="wish-item">★ ${w.text.replace(/</g, '&lt;')} <span style="opacity:.5">· ${w.at}</span></div>`).join('')
+    ? list.map((w) => {
+        const d = wishDate(w.at);
+        return `<div class="wish-item">★ ${escHtml(w.text)}${d ? ` <span style="opacity:.5">· ${d}</span>` : ''}</div>`;
+      }).join('')
     : '<div class="wish-item" style="opacity:.55">还没有心愿，写下第一颗许愿星吧</div>';
 }
 $('wishBtn').addEventListener('click', openWishModal);
 $('wishCancelBtn').addEventListener('click', () => { wishModal.hidden = true; });
 wishModal.addEventListener('click', (e) => { if (e.target === wishModal) wishModal.hidden = true; });
-$('wishSendBtn').addEventListener('click', () => {
+$('wishSendBtn').addEventListener('click', async () => {
   const txt = $('wishInput').value.trim();
-  if (!txt) {  return; }
-  saveWish(txt);
-  buildWishMarquee();
+  if (!txt) { return; }
+  const btn = $('wishSendBtn');
+  if (btn.disabled) return;
+  btn.disabled = true;
+  try {
+    // 许愿进云端，所有人打开都能看到；写不进去就不假装成功
+    const saved = await postCloudWish(txt);
+    if (!saved) {                        // 云端没配置或表没建：退回本机，至少不丢
+      showToast('云端没连上，先存在本机 ✦');
+      saveWish(txt);
+    }
+  } catch (err) {
+    console.warn('[wish] 写入云端失败：', err);
+    showToast('许愿星没飞出去，检查下网络再试一次 ✦');
+    btn.disabled = false;
+    return;
+  }
+  btn.disabled = false;
   $('wishInput').value = '';
   wishModal.hidden = true;
+  buildWishMarquee();
   app.launchWishStar();
-  
 });
 
 // 烟花：一轮三朵，连着炸两轮；偶尔夹一枚从底部升空再炸的流星火箭，第一轮还放一次 HENRY
