@@ -33,8 +33,8 @@ export function createGestureController({ video, camBox, gestureBtn, gestureTag,
     if (idxCurl && midCurl && ringCurl && pinkyCurl) {
       return { pose: 'FIST', pinchRatio };
     }
-    // 2. 单根食指（仅食指伸直，用于往左滑动下钻石银河雨）
-    if (idxExt && midCurl && ringCurl && pinkyCurl) {
+    // 2. 竖起食指（食指伸直、中指不伸直）就能滑，不再要求其余三指全部卷紧
+    if (idxExt && !midExt && pinchRatio > 0.32) {
       return { pose: 'POINT', pinchRatio };
     }
     // 3. 标准 OK 捏合（拇指食指捏紧，且中指或无名指至少两根自然伸展，与握拳 100% 物理隔离）
@@ -90,24 +90,24 @@ export function createGestureController({ video, camBox, gestureBtn, gestureTag,
           pinchArmed = true;
         }
 
-        // 单根食指左右滑动追踪：往左滑 dx<-0.14 下钻石银河雨；往右滑 dx>+0.14 绽放盛大五彩烟花
-        if (pose === 'POINT') {
+        // 食指左右滑动：只走 7% 屏宽就算数，480ms 内的指尖位移，斜一点也认
+        if (pose === 'POINT' || (pose === 'NEUTRAL' && fingerHistory.length)) {
           const screenX = 1.0 - lm[8].x;
           const screenY = lm[8].y;
           fingerHistory.push({ x: screenX, y: screenY, t: now });
-          fingerHistory = fingerHistory.filter((pt) => now - pt.t <= 360);
+          fingerHistory = fingerHistory.filter((pt) => now - pt.t <= 480);
 
-          if (fingerHistory.length >= 4 && now - lastRainAt > 1800) {
+          if (fingerHistory.length >= 3 && now - lastRainAt > 900) {
             const first = fingerHistory[0];
             const dx = screenX - first.x;
             const dy = Math.abs(screenY - first.y);
-            if (dx < -0.14 && dy < 0.16) {
+            if (dx < -0.07 && dy < 0.22) {
               lastRainAt = now;
               lastActionAt = now;
               fingerHistory = [];
               gestureTag.textContent = '☝️← 左滑：天降钻石银河雨！';
               handlers.onDiamondRain();
-            } else if (dx > 0.14 && dy < 0.16) {
+            } else if (dx > 0.07 && dy < 0.22) {
               lastRainAt = now;
               lastActionAt = now;
               fingerHistory = [];
