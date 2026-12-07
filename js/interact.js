@@ -1448,6 +1448,27 @@ const freqData = new Uint8Array(128);
 })();
 
 // 6. 接入防误触精准手势控制器
+// 摄像头预览窗可以收成小圆点：收起后只藏画面，识别照常跑
+const CAM_MINI_KEY = 'rui_tree_cam_mini_v1';
+function applyCamMini(on) {
+  const box = $('camBox');
+  if (!box) return;
+  box.classList.toggle('mini', !!on);
+  const btn = $('camMiniBtn');
+  if (btn) {
+    btn.textContent = on ? '◉' : '◌';
+    btn.title = on ? '展开摄像头预览' : '收起摄像头预览';
+  }
+  try { localStorage.setItem(CAM_MINI_KEY, on ? '1' : '0'); } catch {}
+}
+if ($('camMiniBtn')) {
+  $('camMiniBtn').addEventListener('click', (e) => {
+    e.stopPropagation();
+    const box = $('camBox');
+    applyCamMini(!box.classList.contains('mini'));
+  });
+}
+try { if (localStorage.getItem(CAM_MINI_KEY) === '1') applyCamMini(true); else applyCamMini(false); } catch {}
 createGestureController({
   video: $('webcam'),
   camBox: $('camBox'),

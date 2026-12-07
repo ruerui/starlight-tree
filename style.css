@@ -302,9 +302,28 @@ html, body {
   position: fixed; left: 20px; bottom: 20px; z-index: 12; width: 156px;
   border-radius: 12px; overflow: hidden; border: 1px solid var(--glass-border);
   background: rgba(0, 0, 0, 0.62); box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45);
+  transition: width .22s ease, height .22s ease, border-radius .22s ease;
 }
 .cam-box video { display: block; width: 100%; height: 104px; object-fit: cover; transform: scaleX(-1); }
 .cam-tag { padding: 5px 8px; font-size: 11px; color: var(--accent); text-align: center; background: rgba(6, 12, 24, 0.85); }
+
+/* 收起预览：缩成左下角一颗小圆点，摄像头仍在后台识别，画面不可见 */
+.cam-mini-btn {
+  position: absolute; top: 3px; right: 3px; z-index: 3;
+  width: 19px; height: 19px; padding: 0; border-radius: 50%;
+  display: grid; place-items: center; line-height: 1; font-size: 11px; cursor: pointer;
+  color: var(--accent); background: rgba(6, 12, 24, .78);
+  border: 1px solid rgba(255, 255, 255, .25);
+}
+.cam-mini-btn:hover { border-color: var(--accent); }
+.cam-box.mini { width: 30px; height: 30px; border-radius: 50%; }
+.cam-box.mini video { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; pointer-events: none; }
+.cam-box.mini .cam-tag { display: none; }
+.cam-box.mini .cam-mini-btn {
+  top: 0; right: 0; width: 100%; height: 100%; border: 0; font-size: 14px;
+  background: rgba(6, 12, 24, .92);
+}
+.cam-box.mini .cam-mini-btn::after { content: ''; }
 
 /* 模态与许愿卡片 */
 .modal-mask {

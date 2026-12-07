@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Merry Christmas · 瑞星回忆林</title>
-  <link rel="stylesheet" href="./style.css?v=383" />
+  <link rel="stylesheet" href="./style.css?v=384" />
   <script type="importmap">
     {
       "imports": {
@@ -148,8 +148,9 @@
     </div>
   </aside>
 
-  <!-- 摄像头手势预览窗 -->
+  <!-- 摄像头手势预览窗（可收起成小圆点，收起后手势照常工作） -->
   <div class="cam-box" id="camBox" hidden>
+    <button class="cam-mini-btn" id="camMiniBtn" title="收起或展开摄像头预览">◌</button>
     <video id="webcam" autoplay playsinline muted></video>
     <div class="cam-tag" id="gestureTag">手势准备中…</div>
   </div>
@@ -261,7 +262,7 @@
     window.__bgmKick = go;
   })();
   </script>
-  <script type="module" src="./js/interact.js?v=383"></script>
+  <script type="module" src="./js/interact.js?v=384"></script>
 </body>
 </html>
 
