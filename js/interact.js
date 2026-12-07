@@ -1064,13 +1064,17 @@ function buildWishMarquee() {
   const COLS = wishCols();
   const blocks = list.map((w) => {
     const chars = Array.from(String(w.text).replace(/\s+/g, ' ').trim());
-    const out = [];
     const firstLen = Math.min(chars.length, Math.max(1, COLS - 1));  // 第一排给 ★ 留一格，不顶边
-    out.push(`<div class="mq-line"><span class="star">★</span>${escHtml(chars.slice(0, firstLen).join(''))}</div>`);
-    for (let i = firstLen; i < chars.length; i += COLS) {
-      out.push(`<div class="mq-line">${escHtml(chars.slice(i, i + COLS).join(''))}</div>`);
+    const pieces = [chars.slice(0, firstLen)];
+    for (let i = firstLen; i < chars.length; i += COLS) pieces.push(chars.slice(i, i + COLS));
+    // 最后一段只剩 1 个字时，从上一段挪 1 个字下来，别让孤零零一个字单独成排
+    if (pieces.length > 1 && pieces[pieces.length - 1].length === 1) {
+      const last = pieces.pop();
+      const prev = pieces[pieces.length - 1];
+      pieces[pieces.length - 1] = prev.slice(0, -1);
+      pieces.push(prev.slice(-1).concat(last));
     }
-    return out;
+    return pieces.map((p, i) => `<div class="mq-line">${i === 0 ? '<span class="star">★</span>' : ''}${escHtml(p.join(''))}</div>`);
   });
   const totalRows = blocks.reduce((n, b) => n + b.length, 0);
   // 和图上的留言带同一套滚法：不足 20 排就用空行把每条隔开，再整条匀速上移
