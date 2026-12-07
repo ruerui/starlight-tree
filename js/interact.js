@@ -1490,6 +1490,18 @@ createGestureController({
       
     },
     onDiamondRain: triggerRain,
+    // 手势调景别：✌🏻 拉远、🤟 拉近、🫰🏻 回到默认
+    onZoomFar: () => {
+      const b = app.ctrl.baseZoom || 30.2;
+      app.ctrl.targetZoom = Math.min(b * 1.35, app.ctrl.targetZoom + b * 0.1);
+    },
+    onZoomNear: () => {
+      const b = app.ctrl.baseZoom || 30.2;
+      app.ctrl.targetZoom = Math.max(b * 0.55, app.ctrl.targetZoom - b * 0.1);
+    },
+    onZoomReset: () => {
+      app.ctrl.targetZoom = app.ctrl.baseZoom || 30.2;
+    },
   },
 });
 

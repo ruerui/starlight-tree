@@ -29,20 +29,28 @@ export function createGestureController({ video, camBox, gestureBtn, gestureTag,
     const pinkyExt = isExt(20, 18), pinkyCurl = isCurl(20, 18);
     const pinchRatio = dist2(lm[4], lm[8]) / palm;
 
+    // 0. 比心 🫰：拇指食指交叉叠在一起，距离比 OK 近得多，且食指尖不在掌心里
+    if (pinchRatio < 0.18 && dist2(lm[8], wrist) > palm * 0.85) {
+      return { pose: 'HEART', pinchRatio };
+    }
     // 1. 最高优先级：握拳（四指全部卷曲）——彻底禁止被误判成捏合！
     if (idxCurl && midCurl && ringCurl && pinkyCurl) {
       return { pose: 'FIST', pinchRatio };
     }
-    // 2. 竖起食指（食指伸直、中指不伸直）就能滑，不再要求其余三指全部卷紧
-    if (idxExt && !midExt && pinchRatio > 0.32) {
+    // 1.5 🤟 爱你手势：拇指张开 + 食指小指伸直、中指无名指卷起 → 拉近景
+    if (idxExt && pinkyExt && midCurl && ringCurl && dist2(lm[4], lm[5]) > palm * 0.5) {
+      return { pose: 'LOVE', pinchRatio };
+    }
+    // 2. 竖起食指（食指伸直、中指不伸直、小指收着）就能滑，不再要求其余手指全部卷紧
+    if (idxExt && !midExt && !pinkyExt && pinchRatio > 0.32) {
       return { pose: 'POINT', pinchRatio };
     }
     // 3. 标准 OK 捏合（拇指食指捏紧，且中指或无名指至少两根自然伸展，与握拳 100% 物理隔离）
     if (pinchRatio < 0.34 && midExt && (ringExt || pinkyExt)) {
       return { pose: 'PINCH', pinchRatio };
     }
-    // 4. 比耶（食指中指伸直，其余卷曲）
-    if (idxExt && midExt && ringCurl && pinkyCurl && pinchRatio > 0.42) {
+    // 4. 比耶（食指中指伸直，无名指小指不收死也算）
+    if (idxExt && midExt && !ringExt && !pinkyExt && pinchRatio > 0.42) {
       return { pose: 'PEACE', pinchRatio };
     }
     // 5. 五指舒展张开
@@ -76,7 +84,7 @@ export function createGestureController({ video, camBox, gestureBtn, gestureTag,
         lastActionAt = now + 450; // 翻回照片后留 1.2 秒舒缓缓冲，不误触
         lastRainAt = now + 450;
         pinchArmed = false;
-        gestureTag.textContent = '✊聚树 · 🖐散开 · 👌换图 · ☝️左雨右花';
+        gestureTag.textContent = '✊聚 · 🖐散 · 👌换图 · ☝️滑动 · ✌🏻远 · 🤟近 · 🫰🏻复位';
       }
 
       const res = handLandmarker.detectForVideo(video, now);
@@ -154,8 +162,16 @@ export function createGestureController({ video, camBox, gestureBtn, gestureTag,
             handlers.onScatterNebula();
           } else if (pose === 'PEACE') {
             lastActionAt = now;
-            gestureTag.textContent = '✌️ 比耶：绽放碎钻烟花！';
-            handlers.onFirework();
+            gestureTag.textContent = '✌️ 比耶：镜头拉远景';
+            handlers.onZoomFar?.();
+          } else if (pose === 'LOVE') {
+            lastActionAt = now;
+            gestureTag.textContent = '🤟 爱你：镜头拉近景';
+            handlers.onZoomNear?.();
+          } else if (pose === 'HEART') {
+            lastActionAt = now;
+            gestureTag.textContent = '🫰🏻 比心：恢复默认景别';
+            handlers.onZoomReset?.();
           }
         }
       } else {
@@ -194,7 +210,7 @@ export function createGestureController({ video, camBox, gestureBtn, gestureTag,
       camBox.hidden = false;
       gestureBtn.textContent = '✋ 手势控制：开';
       gestureBtn.classList.add('active');
-      gestureTag.textContent = '✊聚树 · 🖐散开 · 👌换图 · ☝️左雨右花';
+      gestureTag.textContent = '✊聚 · 🖐散 · 👌换图 · ☝️滑动 · ✌🏻远 · 🤟近 · 🫰🏻复位';
       detectLoop();
     } catch {
       gestureBtn.textContent = '✋ 手势控制：关';
