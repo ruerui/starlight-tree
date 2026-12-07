@@ -1024,6 +1024,16 @@ async function migrateLocalWishes() {
   } catch {}
 }
 
+// 右侧愿望带的每排字数：最多 15 个字；手机竖屏窄，按容器宽度自动减到 8 个字左右
+function wishCols() {
+  const el = $('wishMarquee');
+  const mobile = (() => { try { return window.matchMedia('(max-width: 720px) and (orientation: portrait)').matches; } catch { return false; } })();
+  const fs = mobile ? 10 : 11;
+  const w = (el && el.clientWidth) || (mobile ? 96 : 192);
+  const usable = w - 14;                       // 留出 ★ 和右边一点空隙
+  return Math.max(6, Math.min(15, Math.floor(usable / fs)));
+}
+
 // 右侧愿望带：只滚愿望本身，不显示昵称
 function buildWishMarquee() {
   const el = $('wishMarquee');
@@ -1049,15 +1059,28 @@ function buildWishMarquee() {
   if (!list.length) { el.hidden = true; track.innerHTML = ''; return; }
   el.hidden = false;
   track.style.animation = 'none';
-  // 和图上的留言带同一套滚法：先凑满窗口 20 排（条数少就用空行把每条隔开），
-  // 再整条上移，永远匀速慢慢滚，不会因为只有两三条就定死不动。
+  // 每条愿望按 15 个字硬折行，排满就换到下一排；
+  // 超过 15 个字的部分不再被截断，而是完整换行显示。
+  const COLS = wishCols();
+  const blocks = list.map((w) => {
+    const chars = Array.from(String(w.text).replace(/\s+/g, ' ').trim());
+    const out = [];
+    const firstLen = Math.min(chars.length, Math.max(1, COLS - 1));  // 第一排给 ★ 留一格，不顶边
+    out.push(`<div class="mq-line"><span class="star">★</span>${escHtml(chars.slice(0, firstLen).join(''))}</div>`);
+    for (let i = firstLen; i < chars.length; i += COLS) {
+      out.push(`<div class="mq-line">${escHtml(chars.slice(i, i + COLS).join(''))}</div>`);
+    }
+    return out;
+  });
+  const totalRows = blocks.reduce((n, b) => n + b.length, 0);
+  // 和图上的留言带同一套滚法：不足 20 排就用空行把每条隔开，再整条匀速上移
   const VIS_ROWS = MQ_ROWS;
-  const need = Math.max(0, VIS_ROWS - list.length);
-  const padEach = list.length ? Math.floor(need / list.length) : 0;
-  const extra = need - padEach * list.length;
+  const need = Math.max(0, VIS_ROWS - totalRows);
+  const padEach = blocks.length ? Math.floor(need / blocks.length) : 0;
+  const extra = need - padEach * blocks.length;
   const lines = [];
-  list.forEach((w, i) => {
-    lines.push(`<div class="mq-line">★ ${escHtml(String(w.text))}</div>`);
+  blocks.forEach((b, i) => {
+    b.forEach((l) => lines.push(l));
     const pads = padEach + (i < extra ? 1 : 0);
     for (let k = 0; k < pads; k++) lines.push('<div class="mq-line" aria-hidden="true">&nbsp;</div>');
   });
@@ -1068,6 +1091,13 @@ function buildWishMarquee() {
   void track.offsetWidth;
   track.style.animation = `marquee-run ${(rows * 0.6).toFixed(2)}s steps(${rows}, end) infinite`;
 }
+
+// 横竖屏或窗口宽度变了，每排字数会变，重排一次
+let wishColsTimer = 0;
+window.addEventListener('resize', () => {
+  clearTimeout(wishColsTimer);
+  wishColsTimer = setTimeout(() => { try { buildWishMarquee(); } catch {} }, 300);
+});
 
 function openWishModal() {
   renderWishes();
