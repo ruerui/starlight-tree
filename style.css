@@ -353,6 +353,8 @@ html, body {
 .wish-text { flex: 1 1 auto; min-width: 0; }
 .wish-del { flex: none; border: 0; background: transparent; color: rgba(255, 143, 163, 0.8); font-size: 12px; line-height: 1; padding: 2px 3px; cursor: pointer; border-radius: 4px; }
 .wish-del:hover { color: #ff8fa3; background: rgba(255, 143, 163, 0.12); }
+/* 管理员模式：许愿列表给高一点，方便一条条翻着删 */
+body.admin-mode .wish-wall { max-height: min(46vh, 340px); }
 
 /* 高定满钻雪花相框 + 通透星海遮罩 + 360° 旋飞显隐过渡 */
 .photo-mask {
