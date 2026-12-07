@@ -1093,7 +1093,8 @@ function buildWishMarquee() {
   track.innerHTML = `<div class="marquee-group">${html}</div>`
     + `<div class="marquee-group" aria-hidden="true">${html}</div>`;
   void track.offsetWidth;
-  track.style.animation = `marquee-run ${(rows * 0.6).toFixed(2)}s steps(${rows}, end) infinite`;
+  // 和左侧留言带同一节奏：每排 0.55 秒，两边看起来一起慢慢走
+  track.style.animation = `marquee-run ${(rows * 0.55).toFixed(2)}s steps(${rows}, end) infinite`;
 }
 
 // 横竖屏或窗口宽度变了，每排字数会变，重排一次

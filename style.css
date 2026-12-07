@@ -105,7 +105,7 @@ html, body {
 }
 .wish-marquee[hidden] { display: none; }
 .wish-track .mq-line { text-align: right; }
-.wish-track .mq-line .star { font-size: .82em; margin-right: 2px; color: rgba(255, 233, 168, .9); }
+.wish-track .mq-line .star { margin-right: 2px; color: inherit; }
 .wish-track .mq-line b { color: #ffe9a8; font-weight: 500; }
 .marquee-track { display: flex; flex-direction: column; width: 100%; will-change: transform; }
 .marquee-group { display: flex; flex-direction: column; }
