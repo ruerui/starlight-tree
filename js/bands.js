@@ -8,6 +8,7 @@ const REVEAL_CHAR_JITTER = 0.42;  // 同一排里每个字的随机延迟，散�
 const REVEAL_FADE = 1.3;          // 单个字从「散」到「归位」的时长
 const DEPTH = 36;           // 平面离相机 36，比树（约 30）更远 → 在树后面
 const DPR_CAP = 2;
+const MQ_COLS = 15;         // 每排 15 个字
 
 export function createTextBands({ camera, scene }) {
   const DPR = Math.min(window.devicePixelRatio || 1, DPR_CAP);
@@ -72,11 +73,13 @@ export function createTextBands({ camera, scene }) {
   function metrics() {
     const vw = window.innerWidth, vh = window.innerHeight;
     const portrait = vw <= 760 && vh > vw * 1.2;
-    const bandW = portrait
+    const baseW = portrait
       ? Math.max(92, Math.min(132, vw * 0.28))
       : Math.min(206, Math.max(168, vw * 0.15));
     const rowCss = portrait ? 15 : 17;
     const fontCss = portrait ? 10 : 11;
+    // 每排固定 15 个字，带宽至少能容下 15 个汉字（+左右留白）
+    const bandW = Math.max(baseW, fontCss * 15 + 10);
     // 窗口里固定 20 排（和原来右侧许愿带一致），高度跟着排数走
     const bandH = rowCss * 20;
     return {
@@ -92,25 +95,29 @@ export function createTextBands({ camera, scene }) {
 
   // —— 折行：按实际像素宽度折，中英混排也不会顶出画布 ——
   const measureCtx = document.createElement('canvas').getContext('2d');
-  function wrapWidth(head, body, maxW, fontStr) {
+  function wrapWidth(head, body, maxW, fontStr, maxChars) {
     measureCtx.font = fontStr;
     const headW = head ? measureCtx.measureText(head).width : 0;
+    const headChars = head ? Array.from(head).length : 0;
     const chars = Array.from(String(body || '').replace(/\s+/g, ' ').trim());
     const out = [];
     let cur = '';
     let x = 0;
+    let n = headChars;
     let first = true;
     chars.forEach((ch) => {
       const w = measureCtx.measureText(ch).width;
       const avail = maxW - (first ? headW : 0);
-      if (x + w > avail && cur) {
+      if (cur && (x + w > avail || n >= maxChars)) {
         out.push({ head: first ? head : '', t: cur });
         cur = '';
         x = 0;
+        n = 0;
         first = false;
       }
       cur += ch;
       x += w;
+      n += 1;
     });
     if (cur || !out.length) out.push({ head: first ? head : '', t: cur });
     // 最后一行只剩一个字：从上一行挪一个字下来，别让孤字单独成排
@@ -160,13 +167,13 @@ export function createTextBands({ camera, scene }) {
         const nick = Array.from(String(item.nick || '路过的人').trim()).slice(0, 12).join('');
         const body = String(item.text || '');
         if (!body) return;
-        wrapWidth(`${nick} `, body, maxW, fontStr).forEach((ln) => out.push({
+        wrapWidth(`${nick} `, body, maxW, fontStr, MQ_COLS).forEach((ln) => out.push({
           head: ln.head, t: ln.t, headType: 'accent',
         }));
       } else {
         const body = typeof item === 'string' ? item : String((item && item.text) || '');
         if (!body) return;
-        wrapWidth('★ ', body, maxW, fontStr).forEach((ln) => out.push({
+        wrapWidth('★ ', body, maxW, fontStr, MQ_COLS).forEach((ln) => out.push({
           head: ln.head, t: ln.t, headType: 'star',
         }));
       }
