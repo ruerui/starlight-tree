@@ -95,12 +95,27 @@ function mapPhoto(row) {
   };
 }
 
+// Supabase 单次最多只回 1000 行，limit 写再大也会被静默截断 —— 所以必须分页取全量
+const PAGE_MAX = 1000;
+async function fetchAllRows(table, select, extraQ) {
+  const rows = [];
+  for (let off = 0; off < 20000; off += PAGE_MAX) {
+    const url = `${BASE}/rest/v1/${table}?select=${select}${extraQ ? `&${extraQ}` : ''}&limit=${PAGE_MAX}&offset=${off}`;
+    const res = await fetch(url, { headers: hdr() });
+    if (!res.ok) return { ok: false, status: res.status, rows };
+    const part = await res.json().catch(() => null);
+    if (!Array.isArray(part)) return { ok: true, status: 200, rows };
+    rows.push(...part);
+    if (part.length < PAGE_MAX) break;
+  }
+  return { ok: true, status: 200, rows };
+}
+
 // 照片列表：表里有 owner 列就带上，没有就自动退回（否则整棵树一张照片都读不出来）
 async function fetchPhotoRows() {
-  const q = 'order=created_at.desc&limit=60';
-  const withOwner = await fetch(`${BASE}/rest/v1/tree_photos?select=id,url,path,nick,owner,created_at&${q}`, { headers: hdr() });
+  const withOwner = await fetchAllRows('tree_photos', 'id,url,path,nick,owner,created_at', 'order=created_at.asc');
   if (withOwner.ok) return withOwner;
-  return fetch(`${BASE}/rest/v1/tree_photos?select=id,url,path,nick,created_at&${q}`, { headers: hdr() });
+  return fetchAllRows('tree_photos', 'id,url,path,nick,created_at', 'order=created_at.asc');
 }
 
 // 拉取公共树上的全部照片与留言
@@ -110,10 +125,10 @@ export async function refreshCloud() {
     const [pRes, nRes, wRes] = await Promise.all([
       fetchPhotoRows(),
       fetch(`${BASE}/rest/v1/tree_notes?select=id,photo_id,nick,body,owner,created_at&order=created_at.asc&limit=1500`, { headers: hdr() }),
-      fetch(`${BASE}/rest/v1/tree_wishes?select=id,body,owner,created_at&order=created_at.asc&limit=2000`, { headers: hdr() }).catch(() => null),
+      fetchAllRows('tree_wishes', 'id,body,owner,created_at', 'order=created_at.asc').catch(() => null),
     ]);
     if (!pRes.ok) throw new Error(`photos ${pRes.status}`);
-    const rows = await pRes.json();
+    const rows = pRes.rows || [];
     photoList = (Array.isArray(rows) ? rows : []).filter((r) => r && r.url).map(mapPhoto);
 
     const next = {};
@@ -136,7 +151,7 @@ export async function refreshCloud() {
 
     // 许愿表还没建时这一步会 404，不影响照片和留言，先按空列表走
     if (wRes && wRes.ok) {
-      const wRows = await wRes.json().catch(() => []);
+      const wRows = Array.isArray(wRes.rows) ? wRes.rows : [];
       wishList = (Array.isArray(wRows) ? wRows : [])
         .filter((r) => r && String(r.body || '').trim())
         .map((r) => ({

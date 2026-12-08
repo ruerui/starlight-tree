@@ -1,20 +1,20 @@
 // 星钻圣诞树 · 交互控制、照片 360° 旋飞出入、钻石银河雨、音乐律动与精准手势对接
-import { createStarlightScene } from './scene.js?v=410';
+import { createStarlightScene } from './scene.js?v=412';
 import { createGestureController } from './gestures.js';
 import { loadPhotoNotes, savePhotoNote, loadWishes, saveWish } from './config.js';
-import { loadAllPhotos, saveUploadedFiles, clearUploadedPhotos, deleteUploadedPhoto } from './photoStore.js?v=389';
+import { loadAllPhotos, saveUploadedFiles, clearUploadedPhotos, deleteUploadedPhoto } from './photoStore.js?v=412';
 import {
   cloudReady, refreshCloud, uploadCloudPhotos, deleteCloudPhoto, isMyCloudPhoto,
   loadPrivatePhotos, uploadPrivatePhotos, deletePrivatePhoto, ADMIN_MODE,
   cloudWishes, postCloudWish, deleteCloudWishAsAdmin,
-} from './cloud.js?v=389';
+} from './cloud.js?v=412';
 import {
   authReady, currentUser, userEmail, displayName, nextAccount, signIn, signUp, signOut, refreshSession, accountTaken, claimNickname,
 } from './auth.js';
 import {
   getMode, setMode, getTreeProfile, setTreeName, setHideName, getTreeLabel,
   filterPhotos, listNotes, addNote, deleteNote, lastNick, setNick, seedNotesIfEmpty,
-} from './social.js?v=389';
+} from './social.js?v=412';
 
 const $ = (id) => document.getElementById(id);
 const container = $('canvas-container');
@@ -108,6 +108,10 @@ function buildMarquee() {
 async function syncPhotos(silent = true) {
   const raw = await loadAllPhotos();
   const list = filterPhotos(raw);      // 公共树看全部，私人树只看自己挂的
+  // 标记「我挂的」：树上相框数量有限，抽样时优先保住自己的照片
+  list.forEach((p) => {
+    p._mine = p.source === 'upload' || p.source === 'private' || isMyCloudPhoto(p);
+  });
   app.rebuildPhotos(list);
   buildMarquee();
   const hasUploads = raw.some((p) => p.source === 'upload');

@@ -15,7 +15,7 @@ import {
   createGossamerVeil, createDiamondPolaris, createFallingDiamonds,
 } from './veil.js';
 import { createStarEffects } from './effects.js?v=366';
-import { createTextBands } from './bands.js?v=410';
+import { createTextBands } from './bands.js?v=412';
 
 const TREE_COUNT = 36000;
 const SEA_COUNT = 38000;
@@ -862,11 +862,25 @@ export function createStarlightScene(container, onPhotoClick) {
       photoGroup.remove(cg);
     }
     photoMeshes = [];
-    photos = Array.isArray(newList) ? newList : [];
-    const total = photos.length;
+    photos = Array.isArray(newList) ? newList : [];   // 全量：左栏「我挂的照片」列表靠它，不能砍
+    // 树上相框数量上限：651 张全挂会下载近 1GB 原图、GPU 也扛不住
+    const FRAME_CAP = window.innerWidth <= 760 ? 150 : 240;
+    let renderList = photos;
+    if (photos.length > FRAME_CAP) {
+      const mine = photos.filter((p) => p && p._mine);
+      const rest = photos.filter((p) => !(p && p._mine));
+      const keepMine = mine.slice(-Math.min(mine.length, Math.floor(FRAME_CAP * 0.5)));
+      const remain = Math.max(0, FRAME_CAP - keepMine.length);
+      const picked = rest.length <= remain ? rest
+        : Array.from({ length: remain }, (_, k) => rest[Math.round((k * (rest.length - 1)) / Math.max(1, remain - 1))]);
+      const keep = new Set(keepMine);
+      picked.forEach((p) => keep.add(p));
+      renderList = photos.filter((p) => keep.has(p));
+    }
+    const total = renderList.length;
     if (!total) return;
 
-    photos.forEach((item, idx) => {
+    renderList.forEach((item, idx) => {
       const t = total === 1 ? 0.45 : (0.08 + (idx / (total - 1)) * 0.78);
       const y = TREE_BASE_Y + t * TREE_HEIGHT;
       const r = (1 - t) * TREE_BASE_R + 0.44;
