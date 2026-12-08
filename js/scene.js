@@ -15,7 +15,7 @@ import {
   createGossamerVeil, createDiamondPolaris, createFallingDiamonds,
 } from './veil.js';
 import { createStarEffects } from './effects.js?v=366';
-import { createTextBands } from './bands.js?v=413';
+import { createTextBands } from './bands.js?v=414';
 
 const TREE_COUNT = 36000;
 const SEA_COUNT = 38000;

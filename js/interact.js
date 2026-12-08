@@ -1,20 +1,20 @@
 // 星钻圣诞树 · 交互控制、照片 360° 旋飞出入、钻石银河雨、音乐律动与精准手势对接
-import { createStarlightScene } from './scene.js?v=413';
+import { createStarlightScene } from './scene.js?v=414';
 import { createGestureController } from './gestures.js';
 import { loadPhotoNotes, savePhotoNote, loadWishes, saveWish } from './config.js';
-import { loadAllPhotos, saveUploadedFiles, clearUploadedPhotos, deleteUploadedPhoto } from './photoStore.js?v=413';
+import { loadAllPhotos, saveUploadedFiles, clearUploadedPhotos, deleteUploadedPhoto } from './photoStore.js?v=414';
 import {
   cloudReady, refreshCloud, uploadCloudPhotos, deleteCloudPhoto, isMyCloudPhoto,
   loadPrivatePhotos, uploadPrivatePhotos, deletePrivatePhoto, ADMIN_MODE,
   cloudWishes, postCloudWish, deleteCloudWishAsAdmin,
-} from './cloud.js?v=413';
+} from './cloud.js?v=414';
 import {
   authReady, currentUser, userEmail, displayName, nextAccount, signIn, signUp, signOut, refreshSession, accountTaken, claimNickname,
 } from './auth.js';
 import {
   getMode, setMode, getTreeProfile, setTreeName, setHideName, getTreeLabel,
   filterPhotos, listNotes, addNote, deleteNote, lastNick, setNick, seedNotesIfEmpty,
-} from './social.js?v=413';
+} from './social.js?v=414';
 
 const $ = (id) => document.getElementById(id);
 const container = $('canvas-container');
@@ -41,6 +41,7 @@ const MQ_COLS = 15;    // 每排 15 个字
 const MQ_ROWS = 20;    // 窗口里同时显示 20 排
 let mqSig = '';
 let wishSig = '';
+let photoSig = '';
 
 function escHtml(s) {
   return String(s == null ? '' : s).replace(/[&<>"]/g, (c) => (
@@ -112,7 +113,12 @@ async function syncPhotos(silent = true) {
   list.forEach((p) => {
     p._mine = p.source === 'upload' || p.source === 'private' || isMyCloudPhoto(p);
   });
-  app.rebuildPhotos(list);
+  // 照片没变化就别重建：重建会取消正在排队的贴图任务，反复刷新会让后半棵树永远贴不上图
+  const sig = list.map((p) => `${p.id}:${p.url}`).join('|');
+  if (sig !== photoSig) {
+    photoSig = sig;
+    app.rebuildPhotos(list);
+  }
   buildMarquee();
   const hasUploads = raw.some((p) => p.source === 'upload');
   $('clearPhotosBtn').hidden = !hasUploads;

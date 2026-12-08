@@ -3,7 +3,7 @@
 
 import {
   cloudReady, cloudLoaded, cloudNoteRows, appendCloudNote, postCloudNote, deleteCloudNote,
-} from './cloud.js?v=413';
+} from './cloud.js?v=414';
 
 const KEY = 'xinzuan_social_v1';
 
