@@ -90,6 +90,10 @@ function mapPhoto(row) {
     path: String(row.path || ''),
     title: nick ? `${nick} 挂的回忆` : '路过的人 挂的回忆',
     url: row.url,
+    // 树上用缩略图（tree-photos/thumbs/…），点开看大图时仍用原图 url
+    thumbUrl: String(row.url || '').includes('/tree-photos/')
+      ? String(row.url).replace('/tree-photos/', '/tree-photos/thumbs/')
+      : '',
     source: 'cloud',
     nick,
   };
@@ -191,8 +195,26 @@ async function shrink(file) {
   }
 }
 
-function pickExt(type) {
-  const t = String(type || '').toLowerCase();
+// 缩略图：树上只加载这个（长边 360），点开看大图才用原图
+async function makeThumbBlob(blob, side = 360) {
+  try {
+    const bmp = await createImageBitmap(blob);
+    const longest = Math.max(bmp.width, bmp.height) || 1;
+    const k = Math.min(1, side / longest);
+    const w = Math.max(1, Math.round(bmp.width * k));
+    const h = Math.max(1, Math.round(bmp.height * k));
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    canvas.getContext('2d').drawImage(bmp, 0, 0, w, h);
+    if (bmp.close) bmp.close();
+    return await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.82));
+  } catch {
+    return null;
+  }
+}
+
+function pickExt(type) {  const t = String(type || '').toLowerCase();
   if (t.includes('png')) return 'png';
   if (t.includes('webp')) return 'webp';
   if (t.includes('gif')) return 'gif';
@@ -215,6 +237,18 @@ export async function uploadCloudPhoto(file, nick) {
     body: blob,
   });
   if (!upRes.ok) throw new Error(`上传照片失败 ${upRes.status}`);
+
+  // 同一张同时传一份缩略图到 thumbs/，树上就只下这张小图（失败不影响主流程）
+  try {
+    const thumb = await makeThumbBlob(blob, 360);
+    if (thumb) {
+      await fetch(`${BASE}/storage/v1/object/${PHOTO_BUCKET}/thumbs/${path}`, {
+        method: 'POST',
+        headers: hdr({ 'Content-Type': 'image/jpeg', 'x-upsert': 'true', 'cache-control': '31536000' }),
+        body: thumb,
+      });
+    }
+  } catch {}
 
   const url = `${BASE}/storage/v1/object/public/${PHOTO_BUCKET}/${path}`;
   const baseBody = { url, path, nick: cleanNick(nick), tree_name: TREE_NAME };

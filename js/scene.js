@@ -15,7 +15,7 @@ import {
   createGossamerVeil, createDiamondPolaris, createFallingDiamonds,
 } from './veil.js';
 import { createStarEffects } from './effects.js?v=366';
-import { createTextBands } from './bands.js?v=412';
+import { createTextBands } from './bands.js?v=413';
 
 const TREE_COUNT = 36000;
 const SEA_COUNT = 38000;
@@ -927,7 +927,8 @@ export function createStarlightScene(container, onPhotoClick) {
         picMat.map = tex;
         picMat.needsUpdate = true;
       };
-      loadSmallTexture(item.url, applyTex, () => {
+      const useThumb = !!(item.thumbUrl && item.thumbUrl !== item.url);
+      const fallbackChain = () => {
         // 小图解码失败：退回原来的直接贴图（少量 HEIC 仍可能只剩灰底，但不影响整棵树）
         if (item.fallbackUrl) {
           loadSmallTexture(item.fallbackUrl, applyTex, () => {
@@ -936,7 +937,10 @@ export function createStarlightScene(container, onPhotoClick) {
         } else {
           loader.load(item.url, (tex) => applyTex(tex), undefined, () => {});
         }
-      });
+      };
+      // 树上只加载缩略图；点开看大图（polaroid 弹窗）仍用原图 url
+      loadSmallTexture(useThumb ? item.thumbUrl : item.url, applyTex,
+        useThumb ? () => loadSmallTexture(item.url, applyTex, fallbackChain) : fallbackChain);
 
       const nebAng = idx * 2.39996, nebR = 6.8 + (idx % 3) * 2.0;
       cardGroup.userData = {
