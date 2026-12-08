@@ -1,5 +1,5 @@
 // 星钻圣诞树 · 交互控制、照片 360° 旋飞出入、钻石银河雨、音乐律动与精准手势对接
-import { createStarlightScene } from './scene.js';
+import { createStarlightScene } from './scene.js?v=409';
 import { createGestureController } from './gestures.js';
 import { loadPhotoNotes, savePhotoNote, loadWishes, saveWish } from './config.js';
 import { loadAllPhotos, saveUploadedFiles, clearUploadedPhotos, deleteUploadedPhoto } from './photoStore.js?v=389';
@@ -40,6 +40,7 @@ const marqueeTrack = $('marqueeTrack');
 const MQ_COLS = 15;    // 每排 15 个字
 const MQ_ROWS = 20;    // 窗口里同时显示 20 排
 let mqSig = '';
+let wishSig = '';
 
 function escHtml(s) {
   return String(s == null ? '' : s).replace(/[&<>"]/g, (c) => (
@@ -85,47 +86,23 @@ function markNotesToggle() {
 }
 
 function buildMarquee() {
-  if (!marqueeEl || !marqueeTrack) return;
-  if (notesHidden()) {                        // 藏起来了就彻底不生成，省得每 12 秒又冒出来
-    marqueeEl.hidden = true;
-    marqueeTrack.innerHTML = '';
-    mqSig = '';
-    return;
-  }
+  // 文字已经改成树后的 3D 平面（见 js/bands.js），这里只负责把数据喂给它
+  if (marqueeEl) marqueeEl.hidden = true;
+  if (marqueeTrack) marqueeTrack.innerHTML = '';
   const photos = app.photos || [];
-  const rows = [];
+  const items = [];
   photos.forEach((p) => {
     listNotes(p.id).forEach((n) => {          // 有多少条留言就排多少排，全部滚
       if (!n.text) return;
-      const nick = cutText((n.nick || '路过的人').trim(), 10);
-      const chunks = wrapCols(`${nick} ${n.text}`, MQ_COLS);
-      chunks.forEach((c, i) => {
-        const body = i === 0 ? `<b>${escHtml(nick)}</b> ${escHtml(c.slice(nick.length + 1))}` : escHtml(c);
-        rows.push(`<div class="mq-line">${body}</div>`);
-      });
+      items.push({ nick: (n.nick || '路过的人').trim(), text: n.text });
     });
   });
-  const sig = rows.join('');
-  if (sig === mqSig && !marqueeEl.hidden) return;      // 内容没变就不重启动画
-  mqSig = sig;
-  if (!rows.length) {
-    marqueeEl.hidden = true;
-    marqueeTrack.innerHTML = '';
-    return;
+  const sig = items.map((it) => `${it.nick}|${it.text}`).join('\n');
+  if (sig !== mqSig) {
+    mqSig = sig;
+    if (app.bands) app.bands.setNotes(items);
   }
-  const html = rows.join('');
-  marqueeEl.hidden = false;
-  if (rows.length <= MQ_ROWS) {                // 不够 20 排就不滚，静态贴住
-    marqueeTrack.style.animation = 'none';
-    marqueeTrack.innerHTML = `<div class="marquee-group">${html}</div>`;
-    return;
-  }
-  marqueeTrack.innerHTML = `<div class="marquee-group">${html}</div>`
-    + `<div class="marquee-group" aria-hidden="true">${html}</div>`;
-  marqueeTrack.style.animation = 'none';
-  void marqueeTrack.offsetWidth;
-  // 一格一格往上挪（每排停 0.55 秒），排与排始终对齐淡出格
-  marqueeTrack.style.animation = `marquee-run ${(rows.length * 0.55).toFixed(2)}s steps(${rows.length}, end) infinite`;
+  if (app.bands) app.bands.setNotesEnabled(!notesHidden() && items.length > 0);
 }
 // 启动时自动加载 photos/ 文件夹 + 浏览器本地导入的回忆照片（空相册也能优雅运行）
 async function syncPhotos(silent = true) {
@@ -1038,12 +1015,10 @@ function wishCols() {
 function buildWishMarquee() {
   const el = $('wishMarquee');
   const track = $('wishTrack');
-  if (!el || !track) return;
-  if (wishHidden()) {                       // 许愿内容整块藏起来
-    el.hidden = true;
+  if (el) el.hidden = true;
+  if (track) {
     track.style.animation = 'none';
     track.innerHTML = '';
-    return;
   }
   let list = wishSource();
   // 本地验收用：?wishdemo=1 时补几条示例愿望，只用于看滚动效果，不写进本地存储
@@ -1056,45 +1031,13 @@ function buildWishMarquee() {
     const has = new Set(list.map((w) => String(w.text)));
     demo.forEach((t) => { if (!has.has(t)) list.push({ text: t, at: '' }); });
   }
-  if (!list.length) { el.hidden = true; track.innerHTML = ''; return; }
-  el.hidden = false;
-  track.style.animation = 'none';
-  // 每条愿望按 15 个字硬折行，排满就换到下一排；
-  // 超过 15 个字的部分不再被截断，而是完整换行显示。
-  const COLS = wishCols();
-  const blocks = list.map((w) => {
-    const chars = Array.from(String(w.text).replace(/\s+/g, ' ').trim());
-    const firstLen = Math.min(chars.length, Math.max(1, COLS - 1));  // 第一排给 ★ 留一格，不顶边
-    const pieces = [chars.slice(0, firstLen)];
-    for (let i = firstLen; i < chars.length; i += COLS) pieces.push(chars.slice(i, i + COLS));
-    // 最后一段只剩 1 个字时，从上一段挪 1 个字下来，别让孤零零一个字单独成排
-    if (pieces.length > 1 && pieces[pieces.length - 1].length === 1) {
-      const last = pieces.pop();
-      const prev = pieces[pieces.length - 1];
-      pieces[pieces.length - 1] = prev.slice(0, -1);
-      pieces.push(prev.slice(-1).concat(last));
-    }
-    return pieces.map((p, i) => `<div class="mq-line">${i === 0 ? '<span class="star">★</span>' : ''}${escHtml(p.join(''))}</div>`);
-  });
-  const totalRows = blocks.reduce((n, b) => n + b.length, 0);
-  // 和图上的留言带同一套滚法：不足 20 排就用空行把每条隔开，再整条匀速上移
-  const VIS_ROWS = MQ_ROWS;
-  const need = Math.max(0, VIS_ROWS - totalRows);
-  const padEach = blocks.length ? Math.floor(need / blocks.length) : 0;
-  const extra = need - padEach * blocks.length;
-  const lines = [];
-  blocks.forEach((b, i) => {
-    b.forEach((l) => lines.push(l));
-    const pads = padEach + (i < extra ? 1 : 0);
-    for (let k = 0; k < pads; k++) lines.push('<div class="mq-line" aria-hidden="true">&nbsp;</div>');
-  });
-  const html = lines.join('');
-  const rows = lines.length;
-  track.innerHTML = `<div class="marquee-group">${html}</div>`
-    + `<div class="marquee-group" aria-hidden="true">${html}</div>`;
-  void track.offsetWidth;
-  // 和左侧留言带同一节奏：每排 0.55 秒，两边看起来一起慢慢走
-  track.style.animation = `marquee-run ${(rows * 0.55).toFixed(2)}s steps(${rows}, end) infinite`;
+  const items = list.map((w) => String(w.text || '').trim()).filter(Boolean);
+  const sig = `${wishHidden() ? 1 : 0}#${items.join('\n')}`;
+  if (sig !== wishSig) {
+    wishSig = sig;
+    if (app.bands) app.bands.setWishes(items);
+  }
+  if (app.bands) app.bands.setWishesEnabled(!wishHidden() && items.length > 0);
 }
 
 // 横竖屏或窗口宽度变了，每排字数会变，重排一次

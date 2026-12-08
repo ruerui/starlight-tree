@@ -15,6 +15,7 @@ import {
   createGossamerVeil, createDiamondPolaris, createFallingDiamonds,
 } from './veil.js';
 import { createStarEffects } from './effects.js?v=366';
+import { createTextBands } from './bands.js?v=409';
 
 const TREE_COUNT = 36000;
 const SEA_COUNT = 38000;
@@ -55,6 +56,8 @@ export function createStarlightScene(container, onPhotoClick) {
   const polaris = createDiamondPolaris(root, starTex);
   const diamondSnow = createFallingDiamonds(scene);
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  // 树后的文字带（留言 / 许愿）：3D 平面，真实深度遮挡
+  const bands = createTextBands({ camera, scene });
 
   // 1. 脚下浩瀚螺旋银河涟漪星海（38000 颗细沙，慢慢旋转绽开）
   const seaData = buildGalaxySea(SEA_COUNT);
@@ -722,6 +725,80 @@ export function createStarlightScene(container, onPhotoClick) {
   let photoMeshes = [];
   let photos = [];
   const loader = new THREE.TextureLoader();
+
+  // —— 相框贴图：先缩到小尺寸再上传显存 ——
+  // 以前 120 张两三千像素的原图一起丢给 GPU，iPhone 上贴图直接爆掉，整树变成灰白方块。
+  // 现在客户端先把长边缩到 384（手机）/ 720（电脑），并限制同时解码的数量。
+  const TEX_MAX_SIDE = (window.innerWidth <= 760 ? 384 : 720);
+  const TEX_CONCURRENCY = 4;
+  let texQueue = [];
+  let texActive = 0;
+  let texToken = 0;
+
+  function cancelTexJobs() {
+    texToken += 1;
+    texQueue = [];
+  }
+
+  function blobToImage(blob) {
+    return new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(blob);
+      const img = new Image();
+      img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
+      img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('decode failed')); };
+      img.src = url;
+    });
+  }
+
+  async function decodeSmall(url) {
+    const resp = await fetch(url, { mode: 'cors', credentials: 'omit' });
+    if (!resp.ok) throw new Error(`http ${resp.status}`);
+    const blob = await resp.blob();
+    let src = null;
+    try {
+      src = await createImageBitmap(blob);
+    } catch {
+      src = await blobToImage(blob);      // Safari 走这里也能解 HEIC
+    }
+    const sw = src.width || src.naturalWidth;
+    const sh = src.height || src.naturalHeight;
+    if (!sw || !sh) throw new Error('empty image');
+    const scale = Math.min(1, TEX_MAX_SIDE / Math.max(sw, sh));
+    const w = Math.max(1, Math.round(sw * scale));
+    const h = Math.max(1, Math.round(sh * scale));
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const ctx = c.getContext('2d');
+    ctx.drawImage(src, 0, 0, w, h);
+    if (src.close) src.close();
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.minFilter = THREE.LinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.generateMipmaps = false;
+    return tex;
+  }
+
+  function pumpTexQueue() {
+    while (texActive < TEX_CONCURRENCY && texQueue.length) {
+      const job = texQueue.shift();
+      if (job.token !== texToken) continue;
+      texActive += 1;
+      decodeSmall(job.url)
+        .then((tex) => {
+          if (job.token === texToken) job.onReady(tex);
+          else tex.dispose();
+        })
+        .catch(() => { if (job.token === texToken) job.onFail(); })
+        .finally(() => { texActive -= 1; pumpTexQueue(); });
+    }
+  }
+
+  function loadSmallTexture(url, onReady, onFail) {
+    texQueue.push({ url, token: texToken, onReady, onFail });
+    pumpTexQueue();
+  }
   // 树上相框：现场用 canvas 画一圈极细的祖母绿边框（比旧满钻框细得多，缩小后仍看得见）
   function makeEmeraldFrameTexture() {
     const W = 256, H = Math.round(W * 878 / 622);
@@ -771,6 +848,7 @@ export function createStarlightScene(container, onPhotoClick) {
 
   const FRAME_ASPECT = 622 / 878;
   function rebuildPhotos(newList) {
+    cancelTexJobs();
     // 清理旧挂件释放显存
     while (photoGroup.children.length) {
       const cg = photoGroup.children[0];
@@ -835,8 +913,15 @@ export function createStarlightScene(container, onPhotoClick) {
         picMat.map = tex;
         picMat.needsUpdate = true;
       };
-      loader.load(item.url, applyTex, undefined, () => {
-        if (item.fallbackUrl) loader.load(item.fallbackUrl, applyTex);
+      loadSmallTexture(item.url, applyTex, () => {
+        // 小图解码失败：退回原来的直接贴图（少量 HEIC 仍可能只剩灰底，但不影响整棵树）
+        if (item.fallbackUrl) {
+          loadSmallTexture(item.fallbackUrl, applyTex, () => {
+            loader.load(item.url, (tex) => applyTex(tex), undefined, () => {});
+          });
+        } else {
+          loader.load(item.url, (tex) => applyTex(tex), undefined, () => {});
+        }
       });
 
       const nebAng = idx * 2.39996, nebR = 6.8 + (idx % 3) * 2.0;
@@ -859,6 +944,7 @@ export function createStarlightScene(container, onPhotoClick) {
   function replayIntro() {
     introTime = 0;
     introLandedBurst = false;
+    bands.reset();
     treeMat.uniforms.uGrow.value = 0;
     treeMat.uniforms.uSweep.value = 0;
     seaMat.uniforms.uSeaReveal.value = 0;
@@ -1036,6 +1122,7 @@ export function createStarlightScene(container, onPhotoClick) {
     composer.setSize(window.innerWidth, window.innerHeight);
     ctrl.baseZoom = fitZoom();
     ctrl.targetZoom = ctrl.baseZoom;
+    bands.resize();
   });
 
   let prevTargetRotY = 0, spinSpeed = 0, seaSpread = 0;
@@ -1153,12 +1240,16 @@ export function createStarlightScene(container, onPhotoClick) {
 
     diamondSnow.update(dt, elapsed);
     effects.updateTransients(dt, elapsed);
+    // 树成形之后，留言/许愿带才自上而下淡入
+    bands.setIntroDone(introTime >= LEAD_END);
+    bands.update(dt, ctrl);
     composer.render();
   }
   animate();
 
   return {
     setTheme, setShape, setPhotosVisible, setPhotoHiddenIndex, getPhotoScreenOffset, replayIntro, rebuildPhotos,
+    bands,
     triggerDiamondRain: () => effects.triggerDiamondRain(8.0),
     spawnFirework: () => effects.spawnFirework(),
     launchRocket: (y) => effects.launchRocket(y),
