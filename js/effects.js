@@ -144,7 +144,7 @@ export function createStarEffects(root, scene, starTex) {
   let ringBurst = null;
   function fireRingBurst(x, y, z) {
     if (ringBurst) {
-      scene.remove(ringBurst.pts);
+      root.remove(ringBurst.pts);
       ringBurst.geo.dispose();
       ringBurst.mat.dispose();
       ringBurst = null;
@@ -192,6 +192,7 @@ export function createStarEffects(root, scene, starTex) {
           float t = clamp(t0 / 0.78, 0.0, 1.0);
           float e = 1.0 - pow(1.0 - t, 1.7);
           float rad = 0.55 + e * (13.4 + aRnd * 1.5);
+          // 光波在水平面里一圈圈向外铺开（像涟漪），平面垂直于树身轴线
           vec3 p = vec3(
             cos(aAng) * rad,
             (aRnd - 0.5) * 0.3 + e * 0.55,
@@ -225,7 +226,8 @@ export function createStarEffects(root, scene, starTex) {
     const pts = new THREE.Points(geo, mat);
     pts.position.set(x, y, z);
     pts.frustumCulled = false;
-    scene.add(pts);
+    // 挂在树身上：随树一起旋转/倾斜，平面始终垂直于树身（水平的圆环）
+    root.add(pts);
     ringBurst = { pts, geo, mat, t: 0 };
   }
 
@@ -234,7 +236,7 @@ export function createStarEffects(root, scene, starTex) {
     ringBurst.t += dt / 1.05;
     ringBurst.mat.uniforms.uT.value = ringBurst.t;
     if (ringBurst.t > 1.06) {
-      scene.remove(ringBurst.pts);
+      root.remove(ringBurst.pts);
       ringBurst.geo.dispose();
       ringBurst.mat.dispose();
       ringBurst = null;
