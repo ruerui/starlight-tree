@@ -1,20 +1,20 @@
 // 星钻圣诞树 · 交互控制、照片 360° 旋飞出入、钻石银河雨、音乐律动与精准手势对接
-import { createStarlightScene } from './scene.js?v=414';
+import { createStarlightScene } from './scene.js?v=417';
 import { createGestureController } from './gestures.js';
 import { loadPhotoNotes, savePhotoNote, loadWishes, saveWish } from './config.js';
-import { loadAllPhotos, saveUploadedFiles, clearUploadedPhotos, deleteUploadedPhoto } from './photoStore.js?v=414';
+import { loadAllPhotos, saveUploadedFiles, clearUploadedPhotos, deleteUploadedPhoto } from './photoStore.js?v=417';
 import {
   cloudReady, refreshCloud, uploadCloudPhotos, deleteCloudPhoto, isMyCloudPhoto,
   loadPrivatePhotos, uploadPrivatePhotos, deletePrivatePhoto, ADMIN_MODE,
-  cloudWishes, postCloudWish, deleteCloudWishAsAdmin,
-} from './cloud.js?v=414';
+  cloudWishes, postCloudWish, deleteCloudWishAsAdmin, claimDeviceRecords,
+} from './cloud.js?v=417';
 import {
   authReady, currentUser, userEmail, displayName, nextAccount, signIn, signUp, signOut, refreshSession, accountTaken, claimNickname,
 } from './auth.js';
 import {
   getMode, setMode, getTreeProfile, setTreeName, setHideName, getTreeLabel,
   filterPhotos, listNotes, addNote, deleteNote, lastNick, setNick, seedNotesIfEmpty,
-} from './social.js?v=414';
+} from './social.js?v=417';
 
 const $ = (id) => document.getElementById(id);
 const container = $('canvas-container');
@@ -157,6 +157,8 @@ function checkAccount(name) {
 }
 
 async function afterAuth() {
+  const moved = await claimDeviceRecords().catch(() => 0);
+  if (moved > 0) showToast(`已把本机 ${moved} 条旧记录认领到你的账号 ✦`);
   await loadPrivatePhotos();
   await syncPhotos(true);
   refreshAccountUI();
@@ -372,6 +374,11 @@ if ($('nickInput')) $('nickInput').value = lastNick() || '';
     buildWishMarquee();
   }
   if (currentUser()) {
+    const moved = await claimDeviceRecords().catch(() => 0);
+    if (moved > 0) {
+      showToast(`已把本机 ${moved} 条旧记录认领到你的账号 ✦`);
+      await syncPhotos(true);
+    }
     await refreshSession();
     if (await loadPrivatePhotos()) await syncPhotos(true);
     refreshAccountUI();

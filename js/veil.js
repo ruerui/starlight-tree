@@ -288,7 +288,7 @@ export function createFallingDiamonds(scene) {
     uniforms: { uTint: { value: new THREE.Color('#cceaff') }, uTime: { value: 0 }, uPixelRatio: { value: Math.min(window.devicePixelRatio || 1, 2) } },
     transparent: true, depthWrite: false, blending: THREE.NormalBlending,
   });
-  scene.add(new THREE.Points(geo, mat));
+  scene.add(Object.assign(new THREE.Points(geo, mat), { renderOrder: -4 }));
 
   return {
     update(dt, elapsed) {

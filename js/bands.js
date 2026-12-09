@@ -55,7 +55,7 @@ export function createTextBands({ camera, scene }) {
       map: texture, transparent: true, depthWrite: false, depthTest: true, toneMapped: false, fog: false,
     });
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat);
-    mesh.renderOrder = -1;
+    mesh.renderOrder = -3;
     mesh.visible = false;
     group.add(mesh);
     return {
@@ -88,7 +88,8 @@ export function createTextBands({ camera, scene }) {
       fontCss,
       widthCss: bandW,
       heightCss: bandH,
-      topCss: portrait ? Math.max(74, vh * 0.115) : Math.max(84, Math.min(150, vh * 0.155)),
+      // 两条带整体再往下挪 4 排（手机 4×15=60px，桌面 4×17=68px）
+      topCss: (portrait ? Math.max(74, vh * 0.115) : Math.max(84, Math.min(150, vh * 0.155))) + rowCss * 4,
       marginCss: portrait ? 8 : 12,
     };
   }

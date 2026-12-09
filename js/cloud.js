@@ -38,6 +38,15 @@ function readOwner() {
 }
 export const MY_OWNER = readOwner();
 
+// 当前归属：登录了就跟着账号走（uid），换电脑/换浏览器也认得这些照片是自己的；没登录才退回本机码。
+export function myOwner() {
+  try {
+    const u = typeof currentUser === 'function' ? currentUser() : null;
+    if (u && u.id) return u.id;
+  } catch {}
+  return MY_OWNER;
+}
+
 // 本机记下自己传过的云端照片 id（表里没有 owner 列时也能认出哪些是自己挂的）
 const MINE_KEY = 'xinzuan_my_cloud_ids_v1';
 export function myCloudIds() {
@@ -56,8 +65,34 @@ function rememberMyCloudId(id) {
 
 export function isMyCloudPhoto(p) {
   if (!(p && p.source === 'cloud')) return false;
-  if (p.owner && p.owner === MY_OWNER) return true;
+  if (p.owner && (p.owner === myOwner() || p.owner === MY_OWNER)) return true;
   return !!p.cloudId && myCloudIds().includes(String(p.cloudId));
+}
+
+// 登录后把「这台设备」以前上传的记录认领到账号名下（每台设备 + 每个账号只做一次，之后全自动）
+export async function claimDeviceRecords() {
+  const u = currentUser();
+  if (!u || !u.id) return 0;
+  const dev = MY_OWNER;
+  if (!dev || dev === u.id) return 0;
+  const flag = `xinzuan_claim_v1_${u.id}_${dev}`;
+  try { if (localStorage.getItem(flag)) return 0; } catch {}
+  let moved = 0;
+  for (const table of ['tree_photos', 'tree_notes', 'tree_wishes']) {
+    try {
+      const res = await fetch(`${BASE}/rest/v1/${table}?owner=eq.${encodeURIComponent(dev)}&select=id`, {
+        method: 'PATCH',
+        headers: hdr({ 'Content-Type': 'application/json', Prefer: 'return=representation' }),
+        body: JSON.stringify({ owner: String(u.id) }),
+      });
+      if (res.ok) {
+        const rows = await res.json().catch(() => []);
+        if (Array.isArray(rows)) moved += rows.length;
+      }
+    } catch {}
+  }
+  try { localStorage.setItem(flag, String(moved)); } catch {}
+  return moved;
 }
 
 // —— 内存缓存：给同步渲染用（listNotes / loadAllPhotos 都是同步接口）——
@@ -147,7 +182,7 @@ export async function refreshCloud() {
           nick: String(r.nick || '').trim() || '匿名星旅人',
           text: String(r.body),
           at: Date.parse(r.created_at) || 0,
-          mine: String(r.owner || '') === MY_OWNER,
+          mine: !!r.owner && (String(r.owner) === myOwner() || String(r.owner) === MY_OWNER),
         });
       });
     }
@@ -258,7 +293,7 @@ export async function uploadCloudPhoto(file, nick) {
     body: JSON.stringify(body),
   });
   // 表里有 owner 列就带上归属；没有这个列时自动退回，不让整次上传失败
-  let insRes = await post({ ...baseBody, owner: MY_OWNER });
+  let insRes = await post({ ...baseBody, owner: myOwner() });
   if (!insRes.ok && insRes.status === 400) insRes = await post(baseBody);
   if (!insRes.ok) throw new Error(`写入照片记录失败 ${insRes.status}`);
   const rows = await insRes.json();
@@ -293,7 +328,7 @@ export async function postCloudNote(photoId, nick, text) {
   const res = await fetch(`${BASE}/rest/v1/tree_notes`, {
     method: 'POST',
     headers: hdr({ 'Content-Type': 'application/json', Prefer: 'return=representation' }),
-    body: JSON.stringify({ photo_id: String(photoId), nick: name, body, owner: MY_OWNER }),
+    body: JSON.stringify({ photo_id: String(photoId), nick: name, body, owner: myOwner() }),
   });
   if (!res.ok) throw new Error(`留言写入失败 ${res.status}`);
   const rows = await res.json();
@@ -313,14 +348,14 @@ export async function postCloudWish(text) {
   const res = await fetch(`${BASE}/rest/v1/tree_wishes`, {
     method: 'POST',
     headers: hdr({ 'Content-Type': 'application/json', Prefer: 'return=representation' }),
-    body: JSON.stringify({ body, owner: MY_OWNER }),
+    body: JSON.stringify({ body, owner: myOwner() }),
   });
   if (!res.ok) throw new Error(`许愿写入失败 ${res.status}`);
   const rows = await res.json().catch(() => []);
   const row = Array.isArray(rows) ? rows[0] : null;
   const item = {
     id: row ? String(row.id || '') : '',
-    owner: MY_OWNER,
+    owner: myOwner(),
     text: body,
     at: row ? (Date.parse(row.created_at) || Date.now()) : Date.now(),
   };
