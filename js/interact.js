@@ -1,20 +1,20 @@
 // 星钻圣诞树 · 交互控制、照片 360° 旋飞出入、钻石银河雨、音乐律动与精准手势对接
-import { createStarlightScene } from './scene.js?v=423';
+import { createStarlightScene } from './scene.js?v=424';
 import { createGestureController } from './gestures.js';
 import { loadPhotoNotes, savePhotoNote, loadWishes, saveWish } from './config.js';
-import { loadAllPhotos, saveUploadedFiles, clearUploadedPhotos, deleteUploadedPhoto } from './photoStore.js?v=423';
+import { loadAllPhotos, saveUploadedFiles, clearUploadedPhotos, deleteUploadedPhoto } from './photoStore.js?v=424';
 import {
   cloudReady, refreshCloud, uploadCloudPhotos, deleteCloudPhoto, isMyCloudPhoto,
   loadPrivatePhotos, uploadPrivatePhotos, deletePrivatePhoto, ADMIN_MODE,
-  cloudWishes, postCloudWish, deleteCloudWishAsAdmin, claimDeviceRecords,
-} from './cloud.js?v=423';
+  cloudWishes, postCloudWish, deleteCloudWishAsAdmin, claimDeviceRecords, fetchMyNick,
+} from './cloud.js?v=424';
 import {
   authReady, currentUser, userEmail, displayName, nextAccount, signIn, signUp, signOut, refreshSession, accountTaken, claimNickname,
 } from './auth.js';
 import {
   getMode, setMode, getTreeProfile, setTreeName, setHideName, getTreeLabel,
   filterPhotos, listNotes, addNote, deleteNote, lastNick, setNick, seedNotesIfEmpty,
-} from './social.js?v=423';
+} from './social.js?v=424';
 
 const $ = (id) => document.getElementById(id);
 const container = $('canvas-container');
@@ -156,9 +156,22 @@ function checkAccount(name) {
   return '';
 }
 
+// 昵称跟着账号：本机没记过名字时，从账号在云端留下的记录里读回来
+async function syncMyNick() {
+  if ((lastNick() || '').trim()) return '';
+  const nk = await fetchMyNick().catch(() => '');
+  if (!nk) return '';
+  setNick(nk);
+  if ($('nickInput')) $('nickInput').value = nk;
+  if ($('noteNickInput')) $('noteNickInput').value = nk;
+  return nk;
+}
+
 async function afterAuth() {
   const moved = await claimDeviceRecords().catch(() => 0);
   if (moved > 0) showToast(`已把本机 ${moved} 条旧记录认领到你的账号 ✦`);
+  const nk = await syncMyNick();
+  if (nk) showToast(`欢迎回来，${nk} ✦`);
   await loadPrivatePhotos();
   await syncPhotos(true);
   refreshAccountUI();
@@ -379,6 +392,8 @@ if ($('nickInput')) $('nickInput').value = lastNick() || '';
       showToast(`已把本机 ${moved} 条旧记录认领到你的账号 ✦`);
       await syncPhotos(true);
     }
+    const nk = await syncMyNick();
+    if (nk) showToast(`欢迎回来，${nk} ✦`);
     await refreshSession();
     if (await loadPrivatePhotos()) await syncPhotos(true);
     refreshAccountUI();

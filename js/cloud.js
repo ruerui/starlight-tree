@@ -95,6 +95,26 @@ export async function claimDeviceRecords() {
   return moved;
 }
 
+// 昵称跟着账号走：从该账号在云端留下的记录里读回最近用过的昵称（换设备/清缓存后自动恢复）
+export async function fetchMyNick() {
+  const u = typeof currentUser === 'function' ? currentUser() : null;
+  if (!u || !u.id) return '';
+  const uid = encodeURIComponent(u.id);
+  for (const table of ['tree_photos', 'tree_notes']) {
+    try {
+      const res = await fetch(`${BASE}/rest/v1/${table}?owner=eq.${uid}&select=nick&order=created_at.desc&limit=12`, { headers: hdr() });
+      if (!res.ok) continue;
+      const rows = await res.json().catch(() => null);
+      if (!Array.isArray(rows)) continue;
+      for (const r of rows) {
+        const n = String((r && r.nick) || '').trim();
+        if (n && n !== '匿名星旅人') return n.slice(0, 10);
+      }
+    } catch {}
+  }
+  return '';
+}
+
 // —— 内存缓存：给同步渲染用（listNotes / loadAllPhotos 都是同步接口）——
 let photoList = [];
 let noteMap = {};
